@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth";
 
 function Brand() {
   return (
-    <Link href="/" className="flex items-baseline gap-1.5 rounded-lg">
+    <Link href="/" className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap rounded-lg">
       <span className="text-base font-extrabold tracking-tight text-ink">OMNI</span>
       <span className="text-base font-medium text-omni">Scripts ISA</span>
     </Link>
@@ -15,14 +15,17 @@ function Brand() {
 }
 
 /** Barra superior: marca, acceso a administración y sesión. */
-export function TopBar() {
+export function TopBar({ children }: { children?: ReactNode }) {
   const { state, signOut } = useAuth();
   if (state.status !== "ready") return null;
   return (
     <div className="bg-white">
       <div className="h-1 bg-gradient-to-r from-cyan-400 via-teal-500 to-cyan-400" />
-      <div className="mx-auto flex h-12 w-full max-w-7xl items-center justify-between px-4 lg:px-6">
-        <Brand />
+      <div className="flex h-12 w-full items-center justify-between border-b border-line px-4 lg:px-5">
+        <div className="flex items-center gap-3">
+          <Brand />
+          {children}
+        </div>
         <div className="flex items-center gap-1 text-sm text-slate-600">
           <span className="mr-2 hidden sm:inline">{state.email}</span>
           {state.role === "admin" && (
@@ -31,7 +34,7 @@ export function TopBar() {
               className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 font-medium transition-colors hover:bg-slate-100 hover:text-slate-900"
             >
               <Settings aria-hidden className="size-4" />
-              Administración
+              <span className="sr-only sm:not-sr-only">Administración</span>
             </Link>
           )}
           {!state.local && (

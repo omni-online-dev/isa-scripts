@@ -45,6 +45,9 @@ service cloud.firestore {
     match /env/{ns}/clinics/{clinicId} {
       allow read: if isUser();
     }
+    match /env/{ns}/scripts/{scriptId} {
+      allow read: if isUser();
+    }
     match /env/{ns}/meta/current {
       allow read: if isUser();
     }

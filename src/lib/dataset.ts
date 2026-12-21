@@ -2,7 +2,7 @@
 
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
-import { ClinicSchema, type Clinic } from "@/core/schema";
+import { ClinicSchema, ScriptTabSchema, type Clinic, type ScriptTab } from "@/core/schema";
 import { DATA_NAMESPACE, firebaseEnabled, getDb } from "./firebase";
 import { fold } from "./text";
 
@@ -14,7 +14,7 @@ export interface DatasetMeta {
 export type Dataset =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; clinics: Clinic[]; meta: DatasetMeta | null; fromCache: boolean };
+  | { status: "ready"; clinics: Clinic[]; scripts: ScriptTab[]; meta: DatasetMeta | null; fromCache: boolean };
 
 const byName = (a: Clinic, b: Clinic) => fold(a.name).localeCompare(fold(b.name));
 
@@ -26,6 +26,13 @@ function parseClinics(raw: unknown[]): Clinic[] {
       return parsed.success ? [parsed.data] : [];
     })
     .sort(byName);
+}
+
+function parseScripts(raw: unknown[]): ScriptTab[] {
+  return raw.flatMap((item) => {
+    const parsed = ScriptTabSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 function toIso(value: unknown): string | null {
@@ -58,6 +65,7 @@ export function useDataset(enabled: boolean): Dataset {
           setDataset({
             status: "ready",
             clinics: parseClinics(body.clinics),
+            scripts: parseScripts(body.scripts),
             meta: { version: body.meta.version, publishedAt: body.meta.publishedAt },
             fromCache: false,
           });
@@ -72,10 +80,11 @@ export function useDataset(enabled: boolean): Dataset {
 
     const db = getDb();
     let clinics: Clinic[] | null = null;
+    let scripts: ScriptTab[] | null = null;
     let meta: DatasetMeta | null = null;
     let fromCache = false;
     const emit = () => {
-      if (clinics) setDataset({ status: "ready", clinics, meta, fromCache });
+      if (clinics && scripts) setDataset({ status: "ready", clinics, scripts, meta, fromCache });
     };
 
     const stopClinics = onSnapshot(
@@ -84,6 +93,14 @@ export function useDataset(enabled: boolean): Dataset {
       (snapshot) => {
         clinics = parseClinics(snapshot.docs.map((d) => d.data()));
         fromCache = snapshot.metadata.fromCache;
+        emit();
+      },
+      () => setDataset({ status: "error", message: LOAD_ERROR }),
+    );
+    const stopScripts = onSnapshot(
+      collection(db, "env", DATA_NAMESPACE, "scripts"),
+      (snapshot) => {
+        scripts = parseScripts(snapshot.docs.map((d) => d.data()));
         emit();
       },
       () => setDataset({ status: "error", message: LOAD_ERROR }),
@@ -99,6 +116,7 @@ export function useDataset(enabled: boolean): Dataset {
     );
     return () => {
       stopClinics();
+      stopScripts();
       stopMeta();
     };
   }, [enabled]);

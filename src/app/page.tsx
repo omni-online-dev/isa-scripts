@@ -1,6 +1,6 @@
 "use client";
 
-import { LoadingScreen, MessageScreen, RequireAuth, TopBar } from "@/components/AppShell";
+import { LoadingScreen, MessageScreen, RequireAuth } from "@/components/AppShell";
 import { Workspace } from "@/components/script/Workspace";
 import { useAuth } from "@/lib/auth";
 import { useDataset } from "@/lib/dataset";
@@ -24,7 +24,7 @@ function Scripts() {
       </MessageScreen>
     );
   }
-  return <Workspace dataset={dataset} header={<TopBar />} />;
+  return <Workspace dataset={dataset} />;
 }
 
 export default function HomePage() {

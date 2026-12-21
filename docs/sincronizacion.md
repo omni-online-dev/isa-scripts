@@ -1,24 +1,24 @@
 # Sincronización con la Master
 
-La app lee la Master Operativa (Google Sheets) y publica las clínicas en Firestore. La Master **no admite scripts** (ver [ADR 0003](adr/0003-sin-scripts-en-la-master.md)), así que es la app la que vigila la hoja; dentro de la hoja no se instala nada.
+La app lee la Master Operativa (Google Sheets) y el documento de guiones (Google Docs) y publica las clínicas y los guiones en Firestore. La Master **no admite scripts** (ver [ADR 0003](adr/0003-sin-scripts-en-la-master.md)), así que es la app la que vigila la hoja; dentro de la hoja no se instala nada.
 
 ## Cómo funciona
 
 ```
 Cloud Scheduler (cada minuto) ──► GET /api/cron/sync-master
                                      │
-                                     ├─ ¿cambió la fecha de modificación de la hoja?   no → «idle» (no lee nada)
+                                     ├─ ¿cambió la hoja o el documento?           no → «idle» (no lee nada)
                                      ├─ ¿lleva 60 s sin ediciones?                      no → «waiting»
-                                     └─ sí → lee la hoja → parser → validación → Firestore
+                                     └─ sí → lee hoja y documento → parser → validación → Firestore
 
 Administración («Sincronizar ahora») ──► POST /api/admin/sync ──► lee la hoja → … → Firestore
 ```
 
-1. **Comprobación ligera.** Cada minuto se pregunta a Drive la fecha de modificación de la hoja (`modifiedTime`). Es solo un metadato: no se lee el contenido.
+1. **Comprobación ligera.** Cada minuto se pregunta a Drive la fecha de modificación de la hoja y del documento (`modifiedTime`). Es solo un metadato: no se lee el contenido.
 2. **Sin cambios, no pasa nada.** Si la fecha es la misma que la última procesada (`meta/watch`), la ruta responde al momento y no registra ninguna ejecución.
 3. **Minuto de calma.** Si la hoja cambió hace menos de 60 segundos, se espera a la siguiente pasada. Evita publicar una ficha a medio escribir.
-4. **Sincronización.** Se leen `Activos` y `'Horarios '` con la lista blanca aplicada en origen, se interpreta y valida, y se publica solo lo que ha cambiado, en un lote atómico y con versión nueva.
-5. **Guardas.** Si falta una columna obligatoria o una pestaña, o si desaparecería más de la mitad de las clínicas, no se publica y la app sigue con la última versión válida.
+4. **Sincronización.** Se leen «Copia de Información clínicas», «Copia de Horarios» y el documento de guiones, con la lista blanca aplicada en origen a la hoja, se interpreta y valida, y se publica solo lo que ha cambiado, en un lote atómico y con versión nueva.
+5. **Guardas.** Si falta una columna obligatoria o una pestaña, si no se lee ningún guion, o si desaparecería más de la mitad de las clínicas, no se publica y la app sigue con la última versión válida.
 
 Tiempo habitual desde la última edición hasta que lo ven los agentes: **entre 1 y 2 minutos**.
 
@@ -38,15 +38,17 @@ La fecha de modificación cambia con cualquier edición del archivo, también en
 | Variable | Para qué | Por defecto |
 |---|---|---|
 | `MASTER_SPREADSHEET_ID` | ID de la hoja de la Master (o de su copia de pruebas). | — |
+| `SCRIPTS_DOCUMENT_ID` | ID del documento de guiones. Obligatorio con `sheets`. | — |
 | `MASTER_SOURCE` | `sheets` o `file`. | `sheets` si hay `MASTER_SPREADSHEET_ID`; si no, `file` |
-| `MASTER_LOCAL_FILE` | Archivo JSON que lee `MASTER_SOURCE=file`. | `fixtures/private/master.json` |
+| `MASTER_LOCAL_FILE` | Volcado de la Master que lee `MASTER_SOURCE=file`. | `fixtures/private/master-copias.json` |
+| `SCRIPTS_LOCAL_FILE` | Volcado del documento de guiones. | `fixtures/private/scripts-doc.json` |
 | `STORE` | `firestore` o `memory`. | `firestore` si hay `FIREBASE_PROJECT_ID` o `GOOGLE_CLOUD_PROJECT`; si no, `memory` |
 | `FIREBASE_PROJECT_ID` | Proyecto de Firebase. | — |
 | `DATA_NAMESPACE` | Espacio de datos: `prod` o `staging`. | `staging` |
 | `CRON_SECRET` | Secreto de `/api/cron/sync-master`. Sin él, la ruta rechaza todo. | — |
 | `ADMIN_EMAILS` | Administradores de arranque, separados por comas. | — |
 
-En producción las credenciales son las de la cuenta de servicio del backend. Esa cuenta necesita la Master compartida con rol **Lector** y tener activadas en el proyecto las API de Google Sheets y Google Drive.
+En producción las credenciales son las de la cuenta de servicio del backend. Esa cuenta necesita la Master y el documento de guiones compartidos con rol **Lector** y tener activadas en el proyecto las API de Google Sheets, Google Docs y Google Drive.
 
 ## Ejecutarla en local
 
@@ -81,11 +83,12 @@ Todo cuelga de `env/{DATA_NAMESPACE}`, para que staging y producción puedan com
 | Documento | Contenido |
 |---|---|
 | `env/{ns}/clinics/{clinicId}` | Una clínica publicada (`ClinicSchema`). Es lo que lee la interfaz. |
+| `env/{ns}/scripts/{tabId}` | Un guion (`ScriptTabSchema`): pasos y objeciones. |
 | `env/{ns}/meta/current` | `{ version, publishedAt, trigger, clinicCount, checksum }` de la versión vigente. |
 | `env/{ns}/meta/watch` | `{ modifiedTime }`: fecha de modificación de la hoja ya procesada. |
 | `env/{ns}/meta/lock` | `{ owner, expiresAt }`. Cerrojo de la sincronización; caduca solo a los 2 minutos. |
 | `env/{ns}/syncRuns/{autoId}` | Una ejecución (`SyncRunSchema`): estado, disparador, duración, incidencias. |
-| `env/{ns}/snapshots/{version}` | Copia de cada versión, con `clinics` como texto JSON. |
+| `env/{ns}/snapshots/{version}` | Copia de cada versión, con `clinics` y `scripts` como texto JSON. |
 
 Notas:
 

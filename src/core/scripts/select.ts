@@ -1,0 +1,72 @@
+/** Qué pestaña del documento toca según la clínica, el tratamiento y el tipo de llamada. */
+import type { Clinic, Objection, ScriptRef, ScriptTab, TreatmentKey } from "../schema";
+
+export const CALL_KINDS = ["primera", "confirmacion", "reprogramacion", "recontacto", "seguimiento", "ingles"] as const;
+export type CallKind = (typeof CALL_KINDS)[number];
+
+export const CALL_KIND_LABELS: Record<CallKind, string> = {
+  primera: "Primera llamada",
+  confirmacion: "Confirmación",
+  reprogramacion: "Reprogramación",
+  recontacto: "Recontacto",
+  seguimiento: "Tras la visita",
+  ingles: "In English",
+};
+
+/** Guiones comunes a todas las clínicas: se reconocen por el título de la pestaña. */
+const SHARED: Partial<Record<CallKind, RegExp>> = {
+  confirmacion: /confirmaci[oó]n/i,
+  reprogramacion: /reprogramaci[oó]n/i,
+  recontacto: /recontacto/i,
+  seguimiento: /feedback|seguimiento/i,
+  ingles: /simplified|english/i,
+};
+
+export function scriptRefFor(clinic: Clinic, treatment: TreatmentKey | null): ScriptRef | null {
+  return (
+    clinic.scripts.find((s) => treatment && s.treatments.includes(treatment)) ??
+    clinic.scripts.find((s) => !s.treatments.length) ??
+    // Un solo guion nombrando otro tratamiento («Selectivo Implantes») no vale para el resto.
+    (treatment ? null : (clinic.scripts[0] ?? null))
+  );
+}
+
+export interface Selection {
+  tab: ScriptTab | null;
+  ref: ScriptRef | null;
+  /** Aviso cuando no hay guion que mostrar o no es el que indica la Master. */
+  notice: string | null;
+  objections: Objection[];
+  /** true: las objeciones son las generales del tratamiento, no las de este guion. */
+  generalObjections: boolean;
+}
+
+/** Objeciones generales: el primer guion completo del tratamiento que las tenga. */
+function generalObjections(tabs: ScriptTab[], treatment: TreatmentKey | null): Objection[] {
+  const word = new RegExp(treatment === "ortodoncia" ? "^ortodoncia" : "^implantes", "i");
+  return tabs.find((t) => word.test(t.title) && t.objections.length)?.objections ?? [];
+}
+
+export function selectScript(
+  clinic: Clinic,
+  treatment: TreatmentKey | null,
+  kind: CallKind,
+  tabs: ScriptTab[],
+): Selection {
+  const shared = SHARED[kind];
+  const ref = shared ? null : scriptRefFor(clinic, treatment);
+  const tab = shared
+    ? (tabs.find((t) => shared.test(t.title)) ?? null)
+    : (tabs.find((t) => t.id === ref?.tabId) ?? null);
+
+  let notice: string | null = null;
+  if (!tab) {
+    if (shared) notice = `El documento de guiones no tiene la pestaña de «${CALL_KIND_LABELS[kind]}».`;
+    else if (!ref) notice = "La Master no asigna un guion a esta clínica para este tratamiento.";
+    else notice = `La Master indica «${ref.label}», pero el enlace no lleva a ninguna pestaña del documento. Ábrelo a mano o avisa a tu responsable.`;
+  }
+
+  const own = tab?.objections ?? [];
+  const objections = own.length ? own : generalObjections(tabs, treatment);
+  return { tab, ref, notice, objections, generalObjections: !own.length && objections.length > 0 };
+}

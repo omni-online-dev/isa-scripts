@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type { DocumentReference, Firestore, WriteBatch } from "firebase-admin/firestore";
-import type { Clinic, SyncRun, SyncTrigger } from "@/core/schema";
+import type { Clinic, ScriptTab, SyncRun, SyncTrigger } from "@/core/schema";
 import { getAdminDb, projectId } from "./firebaseAdmin";
 
 /** Lo que está publicado ahora mismo. */
@@ -8,6 +8,7 @@ export interface PublishedState {
   version: number;
   checksum: string;
   clinics: Clinic[];
+  scripts: ScriptTab[];
 }
 
 /** Una publicación: el estado completo (para la copia) y solo lo que cambia (para escribir). */
@@ -22,12 +23,16 @@ export interface Publication {
   changed: Clinic[];
   /** Ids de las clínicas que desaparecen. */
   removed: string[];
+  /** Guiones de la versión: se escriben todos (son pocos). */
+  scripts: ScriptTab[];
+  removedScripts: string[];
 }
 
 export interface Snapshot {
   version: number;
   publishedAt: string;
   clinics: Clinic[];
+  scripts: ScriptTab[];
 }
 
 export type StoredRun = SyncRun & { id: string };
@@ -54,6 +59,7 @@ export class MemoryClinicStore implements ClinicStore {
   readonly publications: Publication[] = [];
   readonly runs: StoredRun[] = [];
   private clinics = new Map<string, Clinic>();
+  private scripts: ScriptTab[] = [];
   private current: { version: number; checksum: string } | null = null;
   private lockedUntil = 0;
   private watermark: string | null = null;
@@ -67,13 +73,14 @@ export class MemoryClinicStore implements ClinicStore {
   }
 
   async getCurrent(): Promise<PublishedState | null> {
-    return this.current && structuredClone({ ...this.current, clinics: [...this.clinics.values()] });
+    return this.current && structuredClone({ ...this.current, clinics: [...this.clinics.values()], scripts: this.scripts });
   }
 
   async publish(publication: Publication): Promise<void> {
     const copy = structuredClone(publication);
     for (const clinic of copy.changed) this.clinics.set(clinic.id, clinic);
     for (const id of copy.removed) this.clinics.delete(id);
+    this.scripts = copy.scripts;
     this.current = { version: copy.version, checksum: copy.checksum };
     this.publications.push(copy);
   }
@@ -91,7 +98,7 @@ export class MemoryClinicStore implements ClinicStore {
   async getSnapshot(version: number): Promise<Snapshot | null> {
     const found = this.publications.find((p) => p.version === version);
     return found
-      ? structuredClone({ version, publishedAt: found.publishedAt, clinics: found.clinics })
+      ? structuredClone({ version, publishedAt: found.publishedAt, clinics: found.clinics, scripts: found.scripts })
       : null;
   }
 
@@ -113,7 +120,7 @@ type Write = (batch: WriteBatch) => void;
 
 /**
  * Datos bajo `env/{ns}` para que staging y producción puedan compartir proyecto:
- * `clinics/{id}`, `meta/current`, `meta/lock`, `syncRuns/{autoId}`, `snapshots/{version}`.
+ * `clinics/{id}`, `scripts/{id}`, `meta/current`, `meta/lock`, `syncRuns/{autoId}`, `snapshots/{version}`.
  */
 export class FirestoreClinicStore implements ClinicStore {
   private readonly root: DocumentReference;
@@ -129,6 +136,9 @@ export class FirestoreClinicStore implements ClinicStore {
 
   private get clinics() {
     return this.root.collection("clinics");
+  }
+  private get scripts() {
+    return this.root.collection("scripts");
   }
   private get current() {
     return this.root.collection("meta").doc("current");
@@ -150,21 +160,24 @@ export class FirestoreClinicStore implements ClinicStore {
   }
 
   async getCurrent(): Promise<PublishedState | null> {
-    const [meta, clinics] = await Promise.all([this.current.get(), this.clinics.get()]);
+    const [meta, clinics, scripts] = await Promise.all([this.current.get(), this.clinics.get(), this.scripts.get()]);
     const data = meta.data();
     if (!data) return null;
     return {
       version: Number(data.version),
       checksum: String(data.checksum),
       clinics: clinics.docs.map((doc) => doc.data() as Clinic),
+      scripts: scripts.docs.map((doc) => doc.data() as ScriptTab),
     };
   }
 
   async publish(publication: Publication): Promise<void> {
-    const { version, checksum, publishedAt, trigger, clinics, changed, removed } = publication;
+    const { version, checksum, publishedAt, trigger, clinics, changed, removed, scripts, removedScripts } = publication;
     const writes: Write[] = [
       ...changed.map((clinic): Write => (batch) => batch.set(this.clinics.doc(clinic.id), clinic)),
       ...removed.map((id): Write => (batch) => batch.delete(this.clinics.doc(id))),
+      ...scripts.map((script): Write => (batch) => batch.set(this.scripts.doc(script.id), script)),
+      ...removedScripts.map((id): Write => (batch) => batch.delete(this.scripts.doc(id))),
       // La copia guarda las clínicas como texto JSON: un solo campo, muy por debajo del límite.
       (batch) =>
         batch.set(this.root.collection("snapshots").doc(String(version)), {
@@ -173,6 +186,7 @@ export class FirestoreClinicStore implements ClinicStore {
           checksum,
           clinicCount: clinics.length,
           clinics: JSON.stringify(clinics),
+          scripts: JSON.stringify(scripts),
         }),
       // `meta/current` va el último: si hubiera que trocear, la versión solo cambia al final.
       (batch) =>
@@ -204,6 +218,7 @@ export class FirestoreClinicStore implements ClinicStore {
       version,
       publishedAt: String(data.publishedAt),
       clinics: JSON.parse(String(data.clinics)) as Clinic[],
+      scripts: JSON.parse(String(data.scripts)) as ScriptTab[],
     };
   }
 

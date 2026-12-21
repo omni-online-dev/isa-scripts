@@ -1,0 +1,305 @@
+{
+ "tabs": [
+  {
+   "tabProperties": {
+    "tabId": "t.demoimpl",
+    "title": "Implantes simplificado"
+   },
+   "documentTab": {
+    "body": {
+     "content": [
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "1. Saludo y ubicación\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "HEADING_2"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Operador: Hola [Nombre], soy [Nombre]. Te llamo de [Clínica].\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Estamos en [Dirección corta], cerca de [Referencia].\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Si no conoce la zona\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Te mando la ubicación por WhatsApp.\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "2. Cualificación\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "HEADING_2"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Aceptamos [documentación admitida]. Ahora mismo tenemos [promoción].\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "(Escuchar la respuesta)\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Rebates\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "HEADING_2"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "No tiene tiempo\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        },
+        "bullet": {}
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "«La primera visita son 30 minutos.»\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Cierre: «¿Te va mejor mañana o tarde?»\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tabProperties": {
+    "tabId": "t.demoorto",
+    "title": "Ortodoncia demo"
+   },
+   "documentTab": {
+    "body": {
+     "content": [
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "1. Saludo\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "HEADING_2"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Hola [Nombre], te llamo de [Clínica] por tu solicitud de ortodoncia.\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tabProperties": {
+    "tabId": "t.democonf",
+    "title": "Confirmación de citas"
+   },
+   "documentTab": {
+    "body": {
+     "content": [
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Hola [Nombre], te llamo de [Clínica] por tu cita de mañana a las [Hora].\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "[Esperar respuesta. Si confirma:]\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      },
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Recuerda que estamos en [calle y número].\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "tabProperties": {
+    "tabId": "t.demoen",
+    "title": "Simplified script"
+   },
+   "documentTab": {
+    "body": {
+     "content": [
+      {
+       "paragraph": {
+        "elements": [
+         {
+          "textRun": {
+           "content": "Hello [Patient Name], I'm [Name], calling from [Clinic Name] in [Ciudad].\n"
+          }
+         }
+        ],
+        "paragraphStyle": {
+         "namedStyleType": "NORMAL_TEXT"
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

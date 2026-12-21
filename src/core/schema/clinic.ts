@@ -1,101 +1,100 @@
 import { z } from "zod";
-import {
-  ChannelSchema,
-  ScriptVariantSchema,
-  TreatmentKeySchema,
-  TreatmentStatusSchema,
-} from "./treatment";
+import { TreatmentKeySchema } from "./treatment";
 
-/** Fecha sin hora, en formato ISO (2026-10-04). */
-export const IsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-
-/** Texto opcional: la ficha puede no traer el dato. Nunca cadena vacía. */
+/** Texto opcional: la Master puede no traer el dato. Nunca cadena vacía. */
 const OptionalText = z.string().trim().min(1).nullable();
 
-/** SI / NO de la ficha. null = la ficha no lo indica. */
-const YesNo = z.boolean().nullable();
-
-/** Una fila de la tabla de horarios de la ficha (columnas B–D). */
-export const ScheduleRowSchema = z.object({
-  /** Sede o condición del bloque de horario ("Los Alisios", "Pacientes con DNI"). */
-  group: OptionalText,
-  /** Texto de días tal como está en la ficha: "Lunes y Miércoles". */
-  days: z.string().trim().min(1),
-  /** Franja: "10:00 a 13:30 / 16:00 a 19:30". */
-  hours: z.string().trim().min(1),
-  /** Duración de la cita: "30min". */
-  duration: OptionalText,
+/**
+ * Trozo de una celda que puede ir dirigido a unos tratamientos concretos
+ * ("Implantes:", "Ortodoncia y Blanqueamiento:"). Sin tratamientos vale para todos.
+ */
+export const TextSectionSchema = z.object({
+  treatments: z.array(TreatmentKeySchema),
+  lines: z.array(z.string().min(1)).min(1),
 });
-export type ScheduleRow = z.infer<typeof ScheduleRowSchema>;
+export type TextSection = z.infer<typeof TextSectionSchema>;
 
-/** Periodo de pausa o vacaciones, de las fechas de Activos. */
-export const PeriodSchema = z.object({
-  from: IsoDateSchema.nullable(),
-  to: IsoDateSchema.nullable(),
-});
-export type Period = z.infer<typeof PeriodSchema>;
-
-/** Criterios de financiación por tipo de documento. */
-export const QualificationSchema = z.object({
-  dni: OptionalText,
-  nie: OptionalText,
-  pasaporte: OptionalText,
-  /** Texto cuando no se cualifica por documento ("No cualificamos, solo confirmar…"). */
-  note: OptionalText,
-});
-export type Qualification = z.infer<typeof QualificationSchema>;
-
-/** Datos de una clínica para un tratamiento concreto. */
-export const ClinicTreatmentSchema = z.object({
-  status: TreatmentStatusSchema,
-  /** Canales con fila propia en Activos ("Implantes Meta", "Implantes Google"). */
-  channels: z.array(ChannelSchema),
-  scriptVariant: ScriptVariantSchema,
-  /** Puntos de valor de este tratamiento. */
-  valuePoints: OptionalText,
-  /** Líneas de la sección PROMOCIÓN que aplican a este tratamiento. */
-  promo: z.array(z.string().trim().min(1)),
-  schedules: z.array(ScheduleRowSchema),
-  /** Los criterios pueden cambiar por tratamiento dentro de la misma clínica. */
-  qualification: QualificationSchema,
-  /** Agendamiento a más de 72 horas. */
-  longTermBooking: YesNo,
-  /** Pausa de ISA para este tratamiento. */
-  pause: PeriodSchema.nullable(),
-});
-export type ClinicTreatment = z.infer<typeof ClinicTreatmentSchema>;
-
-export const ClinicLocationSchema = z.object({
-  name: z.string().trim().min(1),
+export const LocationSchema = z.object({
+  /** Nombre de la sede cuando la clínica tiene varias. */
+  name: OptionalText,
   address: z.string().trim().min(1),
+  /** Indicación para ubicar la clínica ("enfrente del…"). */
+  reference: OptionalText,
 });
+export type Location = z.infer<typeof LocationSchema>;
+
+export const WEEKDAYS = ["lunes", "martes", "miercoles", "jueves", "viernes"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+export const WEEKDAY_LABELS: Record<Weekday, string> = {
+  lunes: "Lunes",
+  martes: "Martes",
+  miercoles: "Miércoles",
+  jueves: "Jueves",
+  viernes: "Viernes",
+};
+
+/** Una fila de «Copia de Horarios». */
+export const ScheduleSchema = z.object({
+  site: OptionalText,
+  /** Texto de la columna «Tratamiento», tal como está escrito. */
+  label: OptionalText,
+  treatments: z.array(TreatmentKeySchema),
+  days: z.object({
+    lunes: OptionalText,
+    martes: OptionalText,
+    miercoles: OptionalText,
+    jueves: OptionalText,
+    viernes: OptionalText,
+  }),
+  duration: OptionalText,
+  /** Columna «Fechas sueltas», una línea por fecha. */
+  extraDates: z.array(z.string().min(1)),
+  notes: OptionalText,
+  priority: OptionalText,
+});
+export type Schedule = z.infer<typeof ScheduleSchema>;
+
+/** Guion que la Master asigna a la clínica, con el enlace a su pestaña del documento. */
+export const ScriptRefSchema = z.object({
+  label: z.string().min(1),
+  treatments: z.array(TreatmentKeySchema),
+  /** Pestaña del documento de guiones (`t.xxxx`). */
+  tabId: z.string().nullable(),
+  url: z.string().url().nullable(),
+});
+export type ScriptRef = z.infer<typeof ScriptRefSchema>;
+
+export const LinkSchema = z.object({ label: OptionalText, url: z.string().url() });
+export type Link = z.infer<typeof LinkSchema>;
 
 /**
- * Clínica publicada en Firestore (`clinics/{id}`).
- * Solo contiene campos de la lista blanca: ver src/core/master/mapping.ts.
+ * Clínica publicada en Firestore (`clinics/{id}`). Une «Copia de Información clínicas»
+ * y «Copia de Horarios» por la columna ID.
  */
 export const ClinicSchema = z.object({
-  /** Slug estable del nombre de la ficha. */
   id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
   name: z.string().trim().min(1),
-  address: z.string().trim().min(1),
-  /** Punto de referencia para ubicar la clínica. */
-  reference: OptionalText,
-  /** Sedes adicionales, en fichas con varias. */
-  locations: z.array(ClinicLocationSchema),
-  financing: OptionalText,
+  locations: z.array(LocationSchema),
+  valuePoints: z.array(TextSectionSchema),
+  scripts: z.array(ScriptRefSchema),
+  financing: z.array(TextSectionSchema),
   aid: OptionalText,
   insurance: OptionalText,
-  reminder: YesNo,
+  reminder: OptionalText,
   whatsapp: OptionalText,
-  sameDayBooking: YesNo,
-  /** Vacaciones de la clínica. */
-  vacation: PeriodSchema.nullable(),
-  /** Al menos un tratamiento. Las claves son TreatmentKey. */
-  treatments: z
-    .record(TreatmentKeySchema, ClinicTreatmentSchema)
-    .refine((t) => Object.keys(t).length > 0, "La clínica no tiene tratamientos"),
-  /** Trazabilidad: fila donde empieza la ficha en la Master. */
-  source: z.object({ anchorRow: z.number().int().positive() }),
+  sameDay: OptionalText,
+  longTerm: z.array(TextSectionSchema),
+  promotion: z.array(TextSectionSchema),
+  mbCriteria: z.array(TextSectionSchema),
+  mbLinks: z.array(LinkSchema),
+  mbInfo: OptionalText,
+  notes: OptionalText,
+  /** Agenda externa de la clínica, si las notas la indican. */
+  platform: z.object({ name: z.string().min(1), url: z.string().url().nullable() }).nullable(),
+  treatments: z.array(TreatmentKeySchema),
+  schedules: z.array(ScheduleSchema),
+  /** Fila en «Copia de Información clínicas». */
+  source: z.object({ row: z.number().int().positive() }),
 });
 export type Clinic = z.infer<typeof ClinicSchema>;

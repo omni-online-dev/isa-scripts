@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { masterFixture } from "../../fixtures/master.fixture";
+import { demoMaster, demoScripts, editInfo } from "../../fixtures/demo";
 import type { MasterInput } from "@/core/master";
 import type { MasterSource } from "./master/source";
 import { MemoryClinicStore } from "./store";
@@ -7,26 +7,19 @@ import { checkForChanges } from "./watch";
 
 /** Fuente falsa: cuenta las lecturas completas y permite simular ediciones. */
 function fakeSource(modifiedTime: string | null) {
-  const state = { modifiedTime, input: masterFixture as MasterInput, reads: 0, fail: false };
+  const state = { modifiedTime, input: demoMaster as MasterInput, reads: 0, fail: false };
   const source: MasterSource = {
     modifiedTime: async () => state.modifiedTime,
     read: async () => {
       state.reads++;
       if (state.fail) throw new Error("Sheets no responde");
-      return state.input;
+      return { master: state.input, scripts: demoScripts };
     },
   };
   return { source, state };
 }
 
 const at = (iso: string) => () => new Date(iso);
-const withoutHeader = (name: string): MasterInput => ({
-  ...masterFixture,
-  activos: {
-    ...masterFixture.activos,
-    values: masterFixture.activos.values.map((row, i) => (i === 0 ? row.map((v) => (v === name ? "" : v)) : row)),
-  },
-});
 
 describe("checkForChanges", () => {
   it("publica cuando la hoja cambió y lleva un minuto sin ediciones", async () => {
@@ -77,13 +70,13 @@ describe("checkForChanges", () => {
   it("no repite cada minuto una publicación bloqueada", async () => {
     const store = new MemoryClinicStore();
     const { source, state } = fakeSource("2026-10-06T10:00:00.000Z");
-    state.input = withoutHeader("Estado");
+    state.input = editInfo(1, "Script", "");
 
     expect(await checkForChanges({ source, store, now: at("2026-10-06T10:02:00.000Z") })).toMatchObject({ status: "blocked" });
     expect(await checkForChanges({ source, store, now: at("2026-10-06T10:03:00.000Z") })).toEqual({ status: "idle" });
 
     // Al corregir la hoja cambia su fecha de modificación y se vuelve a intentar.
-    state.input = masterFixture;
+    state.input = demoMaster;
     state.modifiedTime = "2026-10-06T10:05:00.000Z";
     expect(await checkForChanges({ source, store, now: at("2026-10-06T10:07:00.000Z") })).toMatchObject({ status: "published" });
   });

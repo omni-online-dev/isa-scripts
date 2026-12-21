@@ -1,0 +1,305 @@
+"use client";
+
+import { ChevronDown, ExternalLink } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import {
+  TREATMENT_LABELS,
+  WEEKDAYS,
+  WEEKDAY_LABELS,
+  type Clinic,
+  type Schedule,
+  type TextSection,
+  type TreatmentKey,
+} from "@/core/schema";
+import { sectionsFor, type FillContext, type Selection } from "@/core/scripts";
+import { datedLine, schedulesFor, startOfDay, weekdayOf, yesNo } from "@/lib/clinic";
+import { cn } from "@/lib/utils";
+import { CopyButton, MasterText, Tag } from "@/components/ui/bits";
+import { Line } from "./Speech";
+
+const PANEL_TABS = ["clave", "agenda", "objeciones", "notas"] as const;
+type PanelTab = (typeof PANEL_TABS)[number];
+const PANEL_LABELS: Record<PanelTab, string> = {
+  clave: "Clave",
+  agenda: "Agenda",
+  objeciones: "Objeciones",
+  notas: "Notas",
+};
+
+function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card p-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="eyebrow">{title}</h2>
+        {action}
+      </div>
+      <div className="text-sm leading-relaxed text-slate-800">{children}</div>
+    </section>
+  );
+}
+
+const Empty = () => <span className="text-slate-400">Sin dato en la Master</span>;
+
+const names = (section: TextSection) => section.treatments.map((t) => TREATMENT_LABELS[t]).join(" y ");
+
+function SectionList({ sections }: { sections: TextSection[] }) {
+  return (
+    <div className="space-y-3">
+      {sections.map((section, i) => (
+        <div key={i}>
+          {section.treatments.length > 0 && <p className="mb-0.5 text-xs font-semibold text-omni">{names(section)}</p>}
+          <MasterText text={section.lines.join("\n")} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Primero lo del tratamiento elegido; lo demás queda plegado, nunca se oculta del todo. */
+function ByTreatment({ title, sections, treatment }: { title: string; sections: TextSection[]; treatment: TreatmentKey | null }) {
+  const own = sectionsFor(sections, treatment);
+  const others = sections.filter((s) => !own.includes(s));
+  const text = own.flatMap((s) => s.lines).join("\n");
+  return (
+    <Card title={title} action={text && <CopyButton text={text} name={`Copiar ${title.toLowerCase()}`} />}>
+      {own.length ? <SectionList sections={own} /> : <Empty />}
+      {others.length > 0 && (
+        <details className="mt-3 border-t border-line pt-2">
+          <summary className="cursor-pointer text-xs font-medium text-slate-500">Otros tratamientos</summary>
+          <div className="mt-2 text-slate-600">
+            <SectionList sections={others} />
+          </div>
+        </details>
+      )}
+    </Card>
+  );
+}
+
+function Plain({ title, value }: { title: string; value: string | null }) {
+  return <Card title={title}>{value ? <MasterText text={value} /> : <Empty />}</Card>;
+}
+
+function Answer({ label, value }: { label: string; value: string | null }) {
+  const answer = yesNo(value);
+  return (
+    <div className="flex items-start justify-between gap-3 py-2">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="text-right">
+        {answer === null ? (
+          (value ?? <Empty />)
+        ) : (
+          <Tag tone={answer ? "emerald" : "red"}>{value}</Tag>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+function ScheduleCard({ schedule, today, showSite }: { schedule: Schedule; today: Date; showSite: boolean }) {
+  const current = weekdayOf(today);
+  const dated = schedule.extraDates.map((text) => datedLine(text, today));
+  const upcoming = dated.filter((d) => !d.date || d.date >= startOfDay(today));
+  const past = dated.length - upcoming.length;
+  const weekly = WEEKDAYS.some((day) => schedule.days[day]);
+  const title = [showSite ? schedule.site : null, schedule.label].filter(Boolean).join(" · ") || "Horario";
+
+  return (
+    <Card title={title} action={schedule.duration && <Tag>{schedule.duration}</Tag>}>
+      {weekly && (
+        <table className="w-full tabular-nums">
+          <tbody>
+            {WEEKDAYS.map((day) => (
+              <tr key={day} className={cn("align-top", day === current && "bg-cyan-50 font-medium text-cyan-950")}>
+                <th scope="row" className="w-24 rounded-l-lg py-1 pl-2 text-left font-medium">
+                  {WEEKDAY_LABELS[day]}
+                  {day === current && <span className="sr-only"> (hoy)</span>}
+                </th>
+                <td className="rounded-r-lg py-1 pr-2">{schedule.days[day] ?? <span className="text-slate-300">—</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {upcoming.length > 0 && (
+        <div className={cn(weekly && "mt-3 border-t border-line pt-2")}>
+          <p className="mb-1 text-xs font-semibold text-slate-500">Fechas sueltas</p>
+          <ul className="space-y-0.5 tabular-nums">
+            {upcoming.map((d) => (
+              <li key={d.text}>{d.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!weekly && upcoming.length === 0 && (
+        <p className="text-slate-500">
+          Sin horario fijo{past > 0 ? " (las fechas sueltas ya han pasado)" : ""}. Consulta las notas y la agenda de la clínica.
+        </p>
+      )}
+      {schedule.priority && (
+        <p className="mt-3">
+          <Tag tone="violet">Prioridad: {schedule.priority}</Tag>
+        </p>
+      )}
+      {schedule.notes && (
+        <details className="group mt-3 border-t border-line pt-2" open={schedule.notes.length < 240}>
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold text-slate-500">
+            Notas de agenda
+            <ChevronDown aria-hidden className="size-3.5 transition-transform group-open:rotate-180" />
+          </summary>
+          <MasterText text={schedule.notes} className="mt-1.5" />
+        </details>
+      )}
+    </Card>
+  );
+}
+
+interface Props {
+  clinic: Clinic;
+  treatment: TreatmentKey | null;
+  site: string | null;
+  selection: Selection;
+  context: FillContext;
+}
+
+/** Todo lo que el operador consulta sin salir del guion. */
+export function InfoPanel({ clinic, treatment, site, selection, context }: Props) {
+  const [tab, setTab] = useState<PanelTab>("clave");
+  const today = new Date();
+  const schedules = schedulesFor(clinic, treatment, site);
+  const longTerm = sectionsFor(clinic.longTerm, treatment).flatMap((s) => s.lines);
+
+  return (
+    <div>
+      <div role="tablist" aria-label="Información de la clínica" className="sticky top-0 z-10 flex gap-1 bg-surface pb-3">
+        {PANEL_TABS.map((value) => (
+          <button
+            key={value}
+            role="tab"
+            type="button"
+            aria-selected={tab === value}
+            onClick={() => setTab(value)}
+            className={cn(
+              "h-9 flex-1 rounded-lg text-sm font-medium transition-colors",
+              tab === value ? "bg-white text-slate-900 shadow-sm ring-1 ring-line" : "text-slate-500 hover:bg-white/70 hover:text-slate-900",
+            )}
+          >
+            {PANEL_LABELS[value]}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" aria-label={PANEL_LABELS[tab]} className="space-y-3">
+        {tab === "clave" && (
+          <>
+            <ByTreatment title="Puntos de valor" sections={clinic.valuePoints} treatment={treatment} />
+            <ByTreatment title="Promoción" sections={clinic.promotion} treatment={treatment} />
+            <ByTreatment title="Criterios de financiación" sections={clinic.financing} treatment={treatment} />
+            <Plain title="Ayudas" value={clinic.aid} />
+            <Plain title="Seguros" value={clinic.insurance} />
+          </>
+        )}
+
+        {tab === "agenda" && (
+          <>
+            <Card title="Antes de agendar">
+              <dl className="divide-y divide-line">
+                <Answer label="El mismo día" value={clinic.sameDay} />
+                <Answer label="A más de 72 horas" value={longTerm.join(" · ") || null} />
+                <Answer label="Recordatorio" value={clinic.reminder} />
+                <Answer label="WhatsApp" value={clinic.whatsapp} />
+              </dl>
+              {clinic.platform && (
+                <p className="mt-2 border-t border-line pt-2">
+                  Agenda externa:{" "}
+                  {clinic.platform.url ? (
+                    <a href={clinic.platform.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-omni hover:underline">
+                      {clinic.platform.name}
+                      <ExternalLink aria-hidden className="size-3.5" />
+                    </a>
+                  ) : (
+                    <span className="font-medium">{clinic.platform.name}</span>
+                  )}
+                </p>
+              )}
+            </Card>
+            {schedules.length ? (
+              schedules.map((schedule, i) => (
+                <ScheduleCard key={i} schedule={schedule} today={today} showSite={clinic.locations.length > 1} />
+              ))
+            ) : (
+              <Card title="Horario">
+                <Empty />
+              </Card>
+            )}
+          </>
+        )}
+
+        {tab === "objeciones" && (
+          <>
+            {selection.generalObjections && (
+              <p className="text-xs text-slate-500">Este guion no trae objeciones: se muestran las generales.</p>
+            )}
+            {selection.objections.length === 0 && <p className="text-sm text-slate-500">No hay objeciones para este guion.</p>}
+            {selection.objections.map((objection) => (
+              <details key={objection.title} name="objeciones" className="card group">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-semibold text-slate-900 hover:text-omni">
+                  {objection.title.charAt(0) + objection.title.slice(1).toLowerCase()}
+                  <ChevronDown aria-hidden className="size-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="space-y-2 border-t border-line px-4 py-3 text-[15px] leading-relaxed text-slate-800">
+                  {objection.response.map((line, i) => (
+                    <p key={i}>
+                      <Line text={line} context={context} />
+                    </p>
+                  ))}
+                  {objection.close && (
+                    <p className="rounded-lg bg-cyan-50 p-3 font-medium text-cyan-900">
+                      Cierre: «<Line text={objection.close} context={context} />»
+                    </p>
+                  )}
+                </div>
+              </details>
+            ))}
+          </>
+        )}
+
+        {tab === "notas" && (
+          <>
+            <Plain title="Notas especiales" value={clinic.notes} />
+            <Card title="Guiones asignados en la Master">
+              {clinic.scripts.length ? (
+                <ul className="space-y-2">
+                  {clinic.scripts.map((script, i) => (
+                    <li key={i}>
+                      <p>{script.label}</p>
+                      {script.url && (
+                        <a href={script.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-omni hover:underline">
+                          Abrir en el documento
+                          <ExternalLink aria-hidden className="size-3.5" />
+                        </a>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty />
+              )}
+            </Card>
+            <ByTreatment title="Criterios del formulario (Media Buyers)" sections={clinic.mbCriteria} treatment={treatment} />
+            {(clinic.mbLinks.length > 0 || clinic.mbInfo) && (
+              <Card title="Para Media Buyers">
+                {clinic.mbLinks.map((link) => (
+                  <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 font-medium text-omni hover:underline">
+                    Criterios del formulario{link.label ? ` · ${link.label}` : ""}
+                    <ExternalLink aria-hidden className="size-3.5" />
+                  </a>
+                ))}
+                {clinic.mbInfo && <MasterText text={clinic.mbInfo} className="mt-2" />}
+              </Card>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 # ADR 0001 · Variantes de guion
 
-**Estado:** pendiente de decisión (necesaria antes de WP-07).
+**Estado:** sustituido por el [ADR 0004](0004-hojas-copia-y-documento-de-guiones.md).
 
 ## Contexto
 

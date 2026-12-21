@@ -1,15 +1,29 @@
 import fs from "fs/promises";
 import path from "path";
 import { google, type sheets_v4 } from "googleapis";
-import type { MasterInput, SheetData } from "@/core/master";
-import { SHEETS, resolveActivosColumns } from "@/core/master/mapping";
+import {
+  INFO_COLUMNS,
+  SCHEDULE_COLUMNS,
+  SHEET_ALIASES,
+  SHEET_NAMES,
+  fold,
+  resolveColumns,
+  type MasterInput,
+  type SheetData,
+} from "@/core/master";
+import type { ScriptDocument } from "@/core/scripts";
 
-/** Capa de lectura de la Master. La sincronización no sabe de dónde salen los datos. */
+export interface SourceData {
+  master: MasterInput;
+  scripts: ScriptDocument;
+}
+
+/** Capa de lectura. La sincronización no sabe de dónde salen los datos. */
 export interface MasterSource {
-  read(): Promise<MasterInput>;
+  read(): Promise<SourceData>;
   /**
-   * Fecha de la última modificación de la hoja (ISO), o null si no se puede saber.
-   * Permite comprobar cada minuto si hay cambios sin leer la hoja entera.
+   * Última modificación de la Master o del documento de guiones (ISO), o null si no
+   * se puede saber. Permite comprobar cada minuto si hay cambios sin leerlos.
    */
   modifiedTime(): Promise<string | null>;
 }
@@ -22,168 +36,157 @@ export class MasterSheetNotFoundError extends Error {
   }
 }
 
-/** Columnas de la ficha que se leen: A–D. La E son notas internas. */
-const FICHA_COLUMNS = 4;
-
-/**
- * LISTA BLANCA en la lectura. De Activos se conserva la cabecera completa (hace falta
- * para detectar columnas nuevas) y, en el resto de filas, solo las columnas de
- * `ACTIVOS_COLUMNS`. De las fichas solo salen las columnas A–D. Los hipervínculos se
- * conservan únicamente en «Link a Horarios».
- */
-export function applyWhitelist(input: MasterInput): MasterInput {
-  const header = input.activos.values[0] ?? [];
-  const { index } = resolveActivosColumns(header);
-  const allowed = new Set<number>(Object.values(index));
-  const linkColumn = index.fichaLink;
-
-  const values = input.activos.values.map((row, i) =>
-    i === 0 ? row.map((v) => String(v ?? "")) : row.map((v, c) => (allowed.has(c) ? String(v ?? "") : "")),
-  );
-  const hyperlinks = input.activos.values.map((row, i) =>
-    row.map((_, c) =>
-      i > 0 && c === linkColumn ? (input.activos.hyperlinks?.[i]?.[c] ?? null) : null,
-    ),
-  );
-
+/** LISTA BLANCA en la lectura: la cabecera completa y, del resto, solo las columnas conocidas. */
+function whitelist(data: SheetData, columns: Record<string, string>): SheetData {
+  const header = data.values[0] ?? [];
+  const allowed = new Set(Object.values(resolveColumns(header, columns).index));
+  const keep = <T>(row: T[], i: number, empty: T) => (i === 0 ? row : row.map((v, c) => (allowed.has(c) ? v : empty)));
   return {
-    activos: { values, hyperlinks },
-    fichas: {
-      values: input.fichas.values.map((row) => row.slice(0, FICHA_COLUMNS).map((v) => String(v ?? ""))),
-    },
+    values: data.values.map((row, i) => keep(row.map((v) => String(v ?? "")), i, "")),
+    hyperlinks: data.hyperlinks?.map((row, i) => keep<string | null>(row, i, null)),
   };
+}
+
+export function applyWhitelist({ info, schedules }: MasterInput): MasterInput {
+  return { info: whitelist(info, INFO_COLUMNS), schedules: whitelist(schedules, SCHEDULE_COLUMNS) };
 }
 
 type Cell = sheets_v4.Schema$CellData;
 
-/**
- * Texto de una celda. Las fechas salen como número de serie: así no dependen de si
- * la hoja las muestra como día/mes o mes/día (el parser convierte el número).
- */
-function cellText(cell: Cell): string {
-  const type = cell.effectiveFormat?.numberFormat?.type;
-  const serial = cell.effectiveValue?.numberValue;
-  if ((type === "DATE" || type === "DATE_TIME") && typeof serial === "number") return String(serial);
-  return cell.formattedValue ?? "";
-}
-
 /** El enlace puede estar en la celda entera o en un tramo del texto. */
-function cellLink(cell: Cell): string | null {
-  return (
-    cell.hyperlink ??
-    cell.textFormatRuns?.find((run) => run.format?.link?.uri)?.format?.link?.uri ??
-    null
-  );
-}
+const cellLink = (cell: Cell): string | null =>
+  cell.hyperlink ?? cell.textFormatRuns?.find((run) => run.format?.link?.uri)?.format?.link?.uri ?? null;
 
-function sheetRows(spreadsheet: sheets_v4.Schema$Spreadsheet, title: string): Cell[][] {
+/** Convierte una pestaña de `spreadsheets.get` en la entrada del parser. */
+export function toSheetData(spreadsheet: sheets_v4.Schema$Spreadsheet, title: string): SheetData {
   const sheet = spreadsheet.sheets?.find((s) => s.properties?.title === title);
   if (!sheet) throw new MasterSheetNotFoundError(title);
-  return (sheet.data?.[0]?.rowData ?? []).map((row) => row.values ?? []);
-}
-
-/**
- * Convierte la respuesta de `spreadsheets.get` en la entrada del parser.
- * Función pura: aplica la lista blanca antes de devolver nada.
- */
-export function toMasterInput(spreadsheet: sheets_v4.Schema$Spreadsheet): MasterInput {
-  const activos = sheetRows(spreadsheet, SHEETS.activos);
-  const fichas = sheetRows(spreadsheet, SHEETS.fichas);
-
-  const raw: MasterInput = {
-    activos: {
-      values: activos.map((row) => row.map(cellText)),
-      hyperlinks: activos.map((row) => row.map(cellLink)),
-    },
-    fichas: {
-      // Las fichas van como texto tal cual se ve; solo se miran las columnas A–D.
-      values: fichas.map((row) => row.slice(0, FICHA_COLUMNS).map((c) => c.formattedValue ?? "")),
-    },
+  const rows = (sheet.data?.[0]?.rowData ?? []).map((row) => row.values ?? []);
+  return {
+    values: rows.map((row) => row.map((cell) => cell.formattedValue ?? "")),
+    hyperlinks: rows.map((row) => row.map(cellLink)),
   };
-  return applyWhitelist(raw);
 }
 
+/** Nombre real de la pestaña, sin depender de tildes ni mayúsculas. */
+export function findTab(titles: string[], key: keyof typeof SHEET_NAMES): string {
+  for (const alias of SHEET_ALIASES[key]) {
+    const found = titles.find((title) => fold(title) === alias);
+    if (found) return found;
+  }
+  throw new MasterSheetNotFoundError(SHEET_NAMES[key]);
+}
+
+// Todo en solo lectura, con la cuenta de servicio del backend (sin claves).
 const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
-/** Solo metadatos del archivo (fecha de modificación); no da acceso al contenido. */
+const DOCS_SCOPE = "https://www.googleapis.com/auth/documents.readonly";
 const DRIVE_METADATA_SCOPE = "https://www.googleapis.com/auth/drive.metadata.readonly";
 
-/** Solo lo necesario: texto, valor y formato de fecha, y enlaces. */
-const FIELDS =
-  "sheets(properties(title),data(rowData(values(formattedValue,effectiveValue/numberValue,effectiveFormat/numberFormat/type,hyperlink,textFormatRuns/format/link/uri))))";
+const FIELDS = "sheets(properties(title),data(rowData(values(formattedValue,hyperlink,textFormatRuns/format/link/uri))))";
 
-/** Si la API rechaza un rango es que la pestaña no existe (o se ha renombrado). */
-function missingSheet(error: unknown): string | null {
-  const message = error instanceof Error ? error.message : "";
-  if (!/unable to parse range/i.test(message)) return null;
-  return Object.values(SHEETS).find((name) => message.includes(name.trim())) ?? SHEETS.activos;
-}
+const authFor = (scope: string) => new google.auth.GoogleAuth({ scopes: [scope] });
+const quote = (title: string) => `'${title.replace(/'/g, "''")}'`;
 
-/** Lee la Master con la cuenta de servicio del backend (solo lectura). */
-export class SheetsMasterSource implements MasterSource {
-  constructor(private readonly spreadsheetId: string) {}
+export class GoogleMasterSource implements MasterSource {
+  constructor(
+    private readonly spreadsheetId: string,
+    private readonly scriptsDocumentId: string,
+  ) {}
 
   async modifiedTime(): Promise<string | null> {
-    const auth = new google.auth.GoogleAuth({ scopes: [DRIVE_METADATA_SCOPE] });
-    const file = await google.drive({ version: "v3", auth }).files.get({
-      fileId: this.spreadsheetId,
-      fields: "modifiedTime",
-      supportsAllDrives: true,
-    });
-    return file.data.modifiedTime ?? null;
+    const drive = google.drive({ version: "v3", auth: authFor(DRIVE_METADATA_SCOPE) });
+    const times = await Promise.all(
+      [this.spreadsheetId, this.scriptsDocumentId].map(async (fileId) => {
+        const file = await drive.files.get({ fileId, fields: "modifiedTime", supportsAllDrives: true });
+        return file.data.modifiedTime ?? null;
+      }),
+    );
+    // Las fechas ISO se ordenan como texto.
+    return times.some((t) => t === null) ? null : (times as string[]).sort().at(-1)!;
   }
 
-  async read(): Promise<MasterInput> {
-    const auth = new google.auth.GoogleAuth({ scopes: [SHEETS_SCOPE] });
-    const sheets = google.sheets({ version: "v4", auth });
-    try {
-      const response = await sheets.spreadsheets.get({
-        spreadsheetId: this.spreadsheetId,
-        ranges: [SHEETS.activos, `'${SHEETS.fichas}'`],
-        fields: FIELDS,
-      });
-      return toMasterInput(response.data);
-    } catch (error) {
-      const sheet = missingSheet(error);
-      if (sheet) throw new MasterSheetNotFoundError(sheet);
-      throw error;
-    }
+  async read(): Promise<SourceData> {
+    const sheets = google.sheets({ version: "v4", auth: authFor(SHEETS_SCOPE) });
+    const docs = google.docs({ version: "v1", auth: authFor(DOCS_SCOPE) });
+
+    const meta = await sheets.spreadsheets.get({ spreadsheetId: this.spreadsheetId, fields: "sheets.properties.title" });
+    const titles = (meta.data.sheets ?? []).flatMap((s) => s.properties?.title ?? []);
+    const info = findTab(titles, "info");
+    const schedules = findTab(titles, "schedules");
+
+    const [spreadsheet, document] = await Promise.all([
+      sheets.spreadsheets.get({ spreadsheetId: this.spreadsheetId, ranges: [quote(info), quote(schedules)], fields: FIELDS }),
+      docs.documents.get({ documentId: this.scriptsDocumentId, includeTabsContent: true }),
+    ]);
+
+    return {
+      master: applyWhitelist({
+        info: toSheetData(spreadsheet.data, info),
+        schedules: toSheetData(spreadsheet.data, schedules),
+      }),
+      scripts: document.data as ScriptDocument,
+    };
   }
 }
 
 const isSheet = (value: unknown): value is SheetData =>
-  typeof value === "object" &&
-  value !== null &&
-  Array.isArray((value as { values?: unknown }).values);
+  typeof value === "object" && value !== null && Array.isArray((value as { values?: unknown }).values);
 
-/** Desarrollo local: lee un JSON con la forma de `MasterInput`. Misma lista blanca. */
+/** Desarrollo local: lee dos JSON (Master y documento de guiones). Misma lista blanca. */
 export class FileMasterSource implements MasterSource {
-  constructor(private readonly file: string) {}
+  constructor(
+    private readonly masterFile: string,
+    private readonly scriptsFile: string,
+  ) {}
 
   async modifiedTime(): Promise<string | null> {
-    return (await fs.stat(this.file)).mtime.toISOString();
+    const stats = await Promise.all([fs.stat(this.masterFile), fs.stat(this.scriptsFile)]);
+    return new Date(Math.max(...stats.map((s) => s.mtimeMs))).toISOString();
   }
 
-  async read(): Promise<MasterInput> {
-    const parsed: unknown = JSON.parse(await fs.readFile(this.file, "utf8"));
-    const { activos, fichas } = (parsed ?? {}) as Partial<Record<keyof MasterInput, unknown>>;
-    if (!isSheet(activos)) throw new MasterSheetNotFoundError(SHEETS.activos);
-    if (!isSheet(fichas)) throw new MasterSheetNotFoundError(SHEETS.fichas);
-    return applyWhitelist({ activos, fichas });
+  async read(): Promise<SourceData> {
+    const [master, scripts] = await Promise.all(
+      [this.masterFile, this.scriptsFile].map(async (file) => JSON.parse(await fs.readFile(file, "utf8"))),
+    );
+    const { info, schedules } = (master ?? {}) as Partial<Record<keyof MasterInput, unknown>>;
+    if (!isSheet(info)) throw new MasterSheetNotFoundError(SHEET_NAMES.info);
+    if (!isSheet(schedules)) throw new MasterSheetNotFoundError(SHEET_NAMES.schedules);
+    // Admite la respuesta de la API tal cual o envuelta en `content`.
+    return { master: applyWhitelist({ info, schedules }), scripts: (scripts?.content ?? scripts) as ScriptDocument };
   }
 }
 
-const DEFAULT_LOCAL_FILE = "fixtures/private/master.json";
+/** Primero el volcado real (ignorado por git); si no está, el ficticio. */
+async function firstExisting(candidates: Array<string | undefined>): Promise<string> {
+  const files = candidates.flatMap((f) => (f ? [path.resolve(/* turbopackIgnore: true */ process.cwd(), f)] : []));
+  for (const file of files) {
+    if (await fs.access(file).then(() => true, () => false)) return file;
+  }
+  return files[0]!;
+}
 
-/** `MASTER_SOURCE=sheets|file`. Sin indicarlo: Sheets si hay ID de hoja; si no, archivo. */
+export async function localSource(env: NodeJS.ProcessEnv = process.env): Promise<FileMasterSource> {
+  return new FileMasterSource(
+    await firstExisting([env.MASTER_LOCAL_FILE?.trim(), "fixtures/private/master-copias.json", "fixtures/demo-master.json"]),
+    await firstExisting([env.SCRIPTS_LOCAL_FILE?.trim(), "fixtures/private/scripts-doc.json", "fixtures/demo-scripts.json"]),
+  );
+}
+
+/** `MASTER_SOURCE=sheets|file`. Sin indicarlo: Google si hay ID de hoja; si no, archivo. */
 export function getMasterSource(env: NodeJS.ProcessEnv = process.env): MasterSource {
   const spreadsheetId = env.MASTER_SPREADSHEET_ID?.trim();
+  const documentId = env.SCRIPTS_DOCUMENT_ID?.trim();
   const kind = env.MASTER_SOURCE?.trim() || (spreadsheetId ? "sheets" : "file");
 
   if (kind === "file") {
-    const file = env.MASTER_LOCAL_FILE?.trim() || DEFAULT_LOCAL_FILE;
-    return new FileMasterSource(path.resolve(/* turbopackIgnore: true */ process.cwd(), file));
+    const later = localSource(env);
+    return {
+      read: async () => (await later).read(),
+      modifiedTime: async () => (await later).modifiedTime(),
+    };
   }
   if (kind !== "sheets") throw new Error(`MASTER_SOURCE no válido: «${kind}». Usa "sheets" o "file".`);
   if (!spreadsheetId) throw new Error("Falta MASTER_SPREADSHEET_ID para leer la Master.");
-  return new SheetsMasterSource(spreadsheetId);
+  if (!documentId) throw new Error("Falta SCRIPTS_DOCUMENT_ID para leer los guiones.");
+  return new GoogleMasterSource(spreadsheetId, documentId);
 }

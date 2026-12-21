@@ -1,10 +1,12 @@
 import { createHash } from "crypto";
 import { z } from "zod";
-import { parseMaster } from "@/core/master";
-import { SHEETS } from "@/core/master/mapping";
+import { SHEET_NAMES, parseMaster } from "@/core/master";
+import { parseScriptDocument } from "@/core/scripts";
 import {
   ClinicSchema,
+  ScriptTabSchema,
   type Clinic,
+  type ScriptTab,
   type SyncIssue,
   type SyncRun,
   type SyncStatus,
@@ -51,9 +53,12 @@ export function stableStringify(value: unknown): string {
 
 const byId = (a: Clinic, b: Clinic) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** Huella del conjunto de clínicas. No depende del orden de las filas ni de las claves. */
-export function checksumOf(clinics: readonly Clinic[]): string {
-  return createHash("sha256").update(stableStringify([...clinics].sort(byId))).digest("hex");
+/** Huella de lo publicado. No depende del orden de las filas ni de las claves. */
+export function checksumOf(clinics: readonly Clinic[], scripts: readonly ScriptTab[] = []): string {
+  const byScript = (a: ScriptTab, b: ScriptTab) => a.id.localeCompare(b.id);
+  return createHash("sha256")
+    .update(stableStringify([[...clinics].sort(byId), [...scripts].sort(byScript)]))
+    .digest("hex");
 }
 
 export interface ClinicDiff {
@@ -96,11 +101,12 @@ async function publishIfChanged(
   store: ClinicStore,
   current: PublishedState | null,
   clinics: Clinic[],
+  scripts: ScriptTab[],
   trigger: SyncTrigger,
   publishedAt: Date,
   issues: SyncIssue[],
 ): Promise<Outcome> {
-  const checksum = checksumOf(clinics);
+  const checksum = checksumOf(clinics, scripts);
   if (current && current.checksum === checksum) {
     return outcome("unchanged", current.version, clinics.length, issues);
   }
@@ -116,6 +122,8 @@ async function publishIfChanged(
     clinics,
     changed: clinics.filter((c) => touched.has(c.id)),
     removed: diff.removed,
+    scripts,
+    removedScripts: (current?.scripts ?? []).filter((s) => !scripts.some((n) => n.id === s.id)).map((s) => s.id),
   });
   return outcome("published", version, clinics.length, issues);
 }
@@ -126,16 +134,36 @@ function suspiciousDrop(current: PublishedState | null, found: number): SyncIssu
   return {
     severity: "error",
     code: "suspicious_drop",
-    sheet: SHEETS.activos,
+    sheet: SHEET_NAMES.info,
     row: null,
     clinic: null,
     message:
       `La Master solo deja ${found} clínicas publicables y ahora hay ${published} en la app. ` +
       "Es una caída demasiado grande para ser un cambio normal, así que no se ha publicado nada: " +
-      "la app sigue con los datos anteriores. Revisa si se han borrado filas de Activos, " +
-      "enlaces de «Link a Horarios» o fichas. Si la bajada es correcta, avisa a Soporte.",
+      `la app sigue con los datos anteriores. Revisa si se han borrado filas de «${SHEET_NAMES.info}». ` +
+      "Si la bajada es correcta, avisa a Soporte.",
   };
 }
+
+/** Avisa cuando la Master enlaza una pestaña de guion que no existe. */
+function missingTabs(clinics: Clinic[], scripts: ScriptTab[]): SyncIssue[] {
+  const ids = new Set(scripts.map((s) => s.id));
+  return clinics.flatMap((clinic) =>
+    clinic.scripts
+      .filter((ref) => !ref.tabId || !ids.has(ref.tabId))
+      .map((ref): SyncIssue => ({
+        severity: "warning",
+        code: "script_tab_not_found",
+        sheet: SHEET_NAMES.info,
+        row: clinic.source.row,
+        clinic: clinic.name,
+        message: `«${ref.label.slice(0, 60)}»: el enlace no lleva a ninguna pestaña del documento de guiones.`,
+      })),
+  );
+}
+
+const blockedBy = (code: SyncIssue["code"], sheet: string, message: string): Outcome =>
+  outcome("blocked", null, 0, [{ severity: "error", code, sheet, row: null, clinic: null, message }]);
 
 async function syncOnce(
   source: MasterSource,
@@ -143,33 +171,33 @@ async function syncOnce(
   trigger: SyncTrigger,
   startedAt: Date,
 ): Promise<Outcome> {
-  let parsed;
+  let data;
   try {
-    parsed = parseMaster(await source.read());
+    data = await source.read();
   } catch (error) {
     if (!(error instanceof MasterSheetNotFoundError)) throw error;
-    return outcome("blocked", null, 0, [
-      {
-        severity: "error",
-        code: "sheet_not_found",
-        sheet: error.sheet,
-        row: null,
-        clinic: null,
-        message:
-          `No se encuentra la pestaña «${error.sheet}» en la Master. ` +
-          "Comprueba que no se ha renombrado ni borrado. No se ha publicado nada.",
-      },
-    ]);
+    return blockedBy(
+      "sheet_not_found",
+      error.sheet,
+      `No se encuentra la pestaña «${error.sheet}» en la Master. ` +
+        "Comprueba que no se ha renombrado ni borrado. No se ha publicado nada.",
+    );
   }
 
-  const { clinics, issues, blocked } = parsed;
+  const { clinics, issues, blocked } = parseMaster(data.master);
   if (blocked) return outcome("blocked", null, clinics.length, issues);
+
+  const scripts = parseScriptDocument(data.scripts);
+  if (!scripts.length) {
+    return blockedBy("scripts_not_found", "Documento de guiones", "No se ha podido leer ningún guion. No se ha publicado nada.");
+  }
+  const all = [...issues, ...missingTabs(clinics, scripts)];
 
   const current = await store.getCurrent();
   const drop = suspiciousDrop(current, clinics.length);
-  if (drop) return outcome("blocked", null, clinics.length, [...issues, drop]);
+  if (drop) return outcome("blocked", null, clinics.length, [...all, drop]);
 
-  return publishIfChanged(store, current, clinics, trigger, startedAt, issues);
+  return publishIfChanged(store, current, clinics, scripts, trigger, startedAt, all);
 }
 
 /** Ejecuta `work` con el cerrojo tomado y deja siempre constancia en `syncRuns`. */
@@ -242,9 +270,10 @@ export async function rollbackTo(
   const snapshot = await store.getSnapshot(version);
   if (!snapshot) throw new SnapshotNotFoundError(version);
   const clinics = z.array(ClinicSchema).parse(snapshot.clinics);
+  const scripts = z.array(ScriptTabSchema).parse(snapshot.scripts);
 
   const startedAt = now();
   return recordedRun(store, "admin", startedAt, LOCK_WAIT_MS, async () =>
-    publishIfChanged(store, await store.getCurrent(), clinics, "admin", startedAt, []),
+    publishIfChanged(store, await store.getCurrent(), clinics, scripts, "admin", startedAt, []),
   );
 }

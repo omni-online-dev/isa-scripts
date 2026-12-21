@@ -1,194 +1,286 @@
+/**
+ * Convierte las dos pestañas de la Master en clínicas. Función pura: no lanza
+ * excepciones por datos mal escritos, devuelve incidencias para quien edita la hoja.
+ */
 import {
-  BLOCKING_ISSUE_CODES,
   ClinicSchema,
-  TREATMENT_KEYS,
+  WEEKDAYS,
   type Clinic,
-  type ClinicTreatment,
+  type IssueCode,
+  type IssueSeverity,
+  type Link,
+  type Schedule,
+  type ScriptRef,
   type SyncIssue,
   type TreatmentKey,
-  type TreatmentStatus,
 } from "../schema";
-import { parseActivos, type ActivosRow } from "./activos";
-import { parseFicha, type FichaScoped, type ParsedFicha } from "./ficha";
-import { SHEETS } from "./mapping";
-import { slugify } from "./normalize";
-import { IssueLog, cell, type MasterInput } from "./types";
+import { TREATMENT_KEYS } from "../schema/treatment";
+import {
+  INFO_COLUMNS,
+  REQUIRED_INFO,
+  REQUIRED_SCHEDULE,
+  SCHEDULE_COLUMNS,
+  SHEET_NAMES,
+} from "./mapping";
+import {
+  clean,
+  fold,
+  lines,
+  orNull,
+  parseLocations,
+  slug,
+  splitLongTerm,
+  splitSections,
+  treatmentsIn,
+  urlsIn,
+} from "./text";
 
-export type { MasterInput, SheetData } from "./types";
+export interface SheetData {
+  values: string[][];
+  /** Enlace de cada celda, si la tiene. */
+  hyperlinks?: (string | null)[][];
+}
 
-export interface MasterResult {
+export interface MasterInput {
+  info: SheetData;
+  schedules: SheetData;
+}
+
+export interface ParsedMaster {
   clinics: Clinic[];
   issues: SyncIssue[];
-  /** true si la hoja no se puede leer con garantías: no se debe publicar. */
+  /** true: falta algo estructural y no se debe publicar. */
   blocked: boolean;
 }
 
-/** De mejor a peor: si un tratamiento tiene varias filas, manda la más favorable. */
-const STATUS_ORDER: TreatmentStatus[] = [
-  "activa",
-  "pausa_temporal",
-  "presupuesto_agotado",
-  "pago_error",
-  "desconocido",
-];
-const bestStatus = (statuses: TreatmentStatus[]): TreatmentStatus =>
-  STATUS_ORDER.find((status) => statuses.includes(status)) ?? "desconocido";
+/** Posición de cada columna de la lista blanca según la cabecera. */
+export function resolveColumns<K extends string>(
+  header: readonly string[],
+  columns: Record<K, string>,
+): { index: Partial<Record<K, number>>; unknown: string[] } {
+  const names = header.map((h) => fold(clean(h)));
+  const index: Partial<Record<K, number>> = {};
+  const used = new Set<number>();
+  for (const [key, label] of Object.entries(columns) as Array<[K, string]>) {
+    const at = names.indexOf(fold(label));
+    if (at >= 0) {
+      index[key] = at;
+      used.add(at);
+    }
+  }
+  return { index, unknown: header.filter((h, i) => clean(h) && !used.has(i)).map(clean) };
+}
 
-function buildTreatment(
-  ficha: ParsedFicha,
-  key: TreatmentKey,
-  rows: ActivosRow[],
-  fallbackStatus: TreatmentStatus,
-): ClinicTreatment {
-  const own: Partial<FichaScoped> = ficha.byTreatment[key] ?? {};
-  const shared = ficha.shared;
-  return {
-    status: rows.length ? bestStatus(rows.map((r) => r.status)) : fallbackStatus,
-    channels: [...new Set(rows.flatMap((r) => (r.channel ? [r.channel] : [])))],
-    scriptVariant: own.scriptVariant ?? shared.scriptVariant ?? "estandar",
-    valuePoints: own.valuePoints ?? shared.valuePoints ?? null,
-    promo: [...shared.promo, ...(own.promo ?? [])],
-    schedules: own.schedules?.length ? own.schedules : shared.schedules,
-    qualification: own.qualification ??
-      shared.qualification ?? { dni: null, nie: null, pasaporte: null, note: null },
-    longTermBooking: own.longTermBooking ?? shared.longTermBooking ?? null,
-    pause: rows.find((r) => r.pause)?.pause ?? null,
+function reader<K extends string>(row: string[], index: Partial<Record<K, number>>) {
+  return (key: K): string => {
+    const at = index[key];
+    return at === undefined ? "" : clean(row[at]);
   };
 }
 
-/**
- * Convierte las dos pestañas de la Master en clínicas listas para publicar.
- * Nunca lanza por datos mal escritos: todo problema sale como incidencia.
- */
-export function parseMaster(input: MasterInput): MasterResult {
-  const log = new IssueLog();
-  const activos = parseActivos(input.activos, log);
-  if (activos.blocked) return { clinics: [], issues: log.issues, blocked: true };
+function issue(
+  severity: IssueSeverity,
+  code: IssueCode,
+  sheet: string,
+  row: number | null,
+  clinic: string | null,
+  message: string,
+): SyncIssue {
+  return { severity, code, sheet, row, clinic, message };
+}
 
-  const byAnchor = new Map<number, ActivosRow[]>();
-  for (const row of activos.rows) {
-    if (row.anchorRow === null) continue;
-    byAnchor.set(row.anchorRow, [...(byAnchor.get(row.anchorRow) ?? []), row]);
+function parseSchedules(
+  data: SheetData,
+  index: Partial<Record<keyof typeof SCHEDULE_COLUMNS, number>>,
+  issues: SyncIssue[],
+): Map<string, { row: number; name: string; schedules: Schedule[] }> {
+  const byId = new Map<string, { row: number; name: string; schedules: Schedule[] }>();
+  data.values.slice(1).forEach((cells, i) => {
+    const row = i + 2;
+    const get = reader(cells, index);
+    const id = slug(get("id"));
+    if (!id) {
+      if (cells.some((c) => clean(c))) {
+        issues.push(
+          issue("warning", "missing_id", SHEET_NAMES.schedules, row, get("name") || null, "La fila no tiene ID: no se muestra."),
+        );
+      }
+      return;
+    }
+    const label = get("treatment");
+    const treatments = treatmentsIn(label);
+    if (label && !treatments.length) {
+      issues.push(
+        issue("warning", "unknown_treatment", SHEET_NAMES.schedules, row, get("name") || id, `No se reconoce el tratamiento «${label}».`),
+      );
+    }
+    const schedule: Schedule = {
+      site: get("site") || null,
+      label: label || null,
+      treatments,
+      days: {
+        lunes: get("lunes") || null,
+        martes: get("martes") || null,
+        miercoles: get("miercoles") || null,
+        jueves: get("jueves") || null,
+        viernes: get("viernes") || null,
+      },
+      duration: get("duration") || null,
+      extraDates: lines(get("extraDates")),
+      notes: get("notes") || null,
+      priority: get("priority") || null,
+    };
+    const entry = byId.get(id) ?? { row, name: get("name") || id, schedules: [] };
+    entry.schedules.push(schedule);
+    byId.set(id, entry);
+  });
+  return byId;
+}
+
+/** Empareja cada línea de «Script» con el enlace de la misma posición. */
+export function parseScripts(script: string, links: string, cellLink: string | null): ScriptRef[] {
+  const names = lines(script);
+  const urls = urlsIn(links);
+  if (!urls.length && cellLink) urls.push(cellLink);
+  const count = Math.max(names.length > 1 && urls.length <= 1 ? 1 : names.length, urls.length);
+  return Array.from({ length: count }, (_, i) => {
+    // Una descripción larga en varias líneas con un solo enlace es un único guion.
+    const label = count === 1 ? names.join(" ") : (names[i] ?? names[0] ?? "Guion");
+    const url = urls[i] ?? null;
+    return {
+      label: label || "Guion",
+      treatments: count === 1 ? [] : treatmentsIn(label),
+      tabId: url?.match(/[?&#]tab=(t\.[a-z0-9]+)/i)?.[1] ?? null,
+      url,
+    };
+  });
+}
+
+function parsePlatform(notes: string): Clinic["platform"] {
+  const match = notes.match(/plataforma externa\s*:\s*([^\n(]+?)\s*(?:\((https?:\/\/[^)\s]+)\))?\s*(?:\.|\n|$)/i);
+  if (!match?.[1]) return null;
+  return { name: match[1].trim(), url: match[2] ?? null };
+}
+
+/** «Implantes: https://…», una línea por enlace. */
+function parseLinks(value: string, cellLink: string | null): Link[] {
+  const links = lines(value).flatMap((line) =>
+    urlsIn(line).map((url) => {
+      const label = line.slice(0, line.indexOf("http")).replace(/[:\s-]+$/, "").trim();
+      return { label: label || null, url };
+    }),
+  );
+  return links.length || !cellLink ? links : [{ label: null, url: cellLink }];
+}
+
+export function parseMaster({ info, schedules }: MasterInput): ParsedMaster {
+  const issues: SyncIssue[] = [];
+  const infoColumns = resolveColumns(info.values[0] ?? [], INFO_COLUMNS);
+  const scheduleColumns = resolveColumns(schedules.values[0] ?? [], SCHEDULE_COLUMNS);
+
+  for (const [sheet, required, index, labels] of [
+    [SHEET_NAMES.info, REQUIRED_INFO, infoColumns.index, INFO_COLUMNS],
+    [SHEET_NAMES.schedules, REQUIRED_SCHEDULE, scheduleColumns.index, SCHEDULE_COLUMNS],
+  ] as const) {
+    for (const key of required) {
+      if ((index as Record<string, number>)[key] === undefined) {
+        const label = (labels as Record<string, string>)[key];
+        issues.push(
+          issue("error", "missing_required_column", sheet, 1, null, `Falta la columna «${label}». No se ha publicado nada.`),
+        );
+      }
+    }
   }
-  const anchors = [...byAnchor.keys()].sort((a, b) => a - b);
+  if (issues.length) return { clinics: [], issues, blocked: true };
+
+  for (const [sheet, unknown] of [
+    [SHEET_NAMES.info, infoColumns.unknown],
+    [SHEET_NAMES.schedules, scheduleColumns.unknown],
+  ] as const) {
+    for (const column of unknown) {
+      issues.push(issue("info", "new_column_detected", sheet, 1, null, `Columna nueva «${column}»: la app no la muestra.`));
+    }
+  }
+
+  const byId = parseSchedules(schedules, scheduleColumns.index, issues);
+  const linkAt = (row: number, column: number | undefined) =>
+    column === undefined ? null : (info.hyperlinks?.[row]?.[column] ?? null);
 
   const clinics: Clinic[] = [];
   const seen = new Set<string>();
 
-  anchors.forEach((anchor, position) => {
-    const rows = byAnchor.get(anchor)!;
-    const label = rows[0]!.clinic;
+  info.values.slice(1).forEach((cells, i) => {
+    const row = i + 2;
+    const get = reader(cells, infoColumns.index);
+    const name = get("name");
+    const id = slug(get("id"));
+    if (!name && !id) return;
+    const report = (severity: IssueSeverity, code: IssueCode, message: string) =>
+      issues.push(issue(severity, code, SHEET_NAMES.info, row, name || id, message));
 
-    if (!cell(input.fichas.values[anchor - 1], 0)) {
-      log.add({
-        severity: "error",
-        code: "broken_ficha_link",
-        sheet: SHEETS.activos,
-        row: rows[0]!.row,
-        clinic: label,
-        message: `El enlace de «${label}» apunta a la fila ${anchor} de la pestaña de fichas, que está vacía.`,
-      });
-      return;
-    }
-
-    const end = anchors[position + 1] ?? input.fichas.values.length + 1;
-    const ficha = parseFicha(input.fichas.values.slice(anchor - 1, end - 1), anchor, log);
-
-    if (!ficha.address) {
-      log.add({
-        severity: "error",
-        code: "missing_address",
-        sheet: SHEETS.fichas,
-        row: anchor,
-        clinic: ficha.name,
-        message: `La ficha de «${ficha.name}» no tiene una línea «Dirección: …». No se publica.`,
-      });
-      return;
-    }
-
-    const id = slugify(ficha.name);
-    if (seen.has(id)) {
-      log.add({
-        severity: "error",
-        code: "duplicate_clinic",
-        sheet: SHEETS.fichas,
-        row: anchor,
-        clinic: ficha.name,
-        message: `Hay dos fichas con el nombre «${ficha.name}». La segunda no se publica.`,
-      });
-      return;
-    }
-
-    const fromActivos = new Set(rows.map((r) => r.treatment));
-    const clinicStatus = bestStatus(rows.map((r) => r.status));
-    const treatments: Partial<Record<TreatmentKey, ClinicTreatment>> = {};
-    for (const key of TREATMENT_KEYS) {
-      const inActivos = fromActivos.has(key);
-      if (!inActivos && !ficha.scheduleTreatments.includes(key)) continue;
-      if (!inActivos) {
-        log.add({
-          severity: "info",
-          code: "treatment_not_in_activos",
-          sheet: SHEETS.fichas,
-          row: anchor,
-          clinic: ficha.name,
-          message: `La ficha tiene horario de ${key}, pero Activos no tiene esa fila. Se publica con el estado de la clínica.`,
-        });
-      }
-      const treatment = buildTreatment(
-        ficha,
-        key,
-        rows.filter((r) => r.treatment === key),
-        clinicStatus,
-      );
-      if (treatment.schedules.length === 0) {
-        log.add({
-          severity: "warning",
-          code: "missing_schedule",
-          sheet: SHEETS.fichas,
-          row: anchor,
-          clinic: ficha.name,
-          message: `La ficha de «${ficha.name}» no tiene horario para ${key}.`,
-        });
-      }
-      treatments[key] = treatment;
-    }
-
-    const parsed = ClinicSchema.safeParse({
-      id,
-      name: ficha.name,
-      address: ficha.address,
-      reference: ficha.reference,
-      // Una sola dirección con nombre no es una clínica con varias sedes.
-      locations: ficha.locations.length > 1 ? ficha.locations : [],
-      financing: ficha.financing,
-      aid: ficha.aid,
-      insurance: ficha.insurance,
-      reminder: ficha.reminder,
-      whatsapp: ficha.whatsapp,
-      sameDayBooking: ficha.sameDayBooking,
-      vacation: rows.find((r) => r.vacation)?.vacation ?? null,
-      treatments,
-      source: { anchorRow: anchor },
-    } satisfies Clinic);
-
-    if (!parsed.success) {
-      const detail = parsed.error.issues.map((e) => `${e.path.join(".")}: ${e.message}`).join("; ");
-      log.add({
-        severity: "error",
-        code: "invalid_clinic",
-        sheet: SHEETS.fichas,
-        row: anchor,
-        clinic: ficha.name,
-        message: `La ficha de «${ficha.name}» no se puede publicar (${detail}).`,
-      });
-      return;
-    }
-
+    if (!id || !name) return report("error", "missing_id", "La fila necesita ID y nombre de clínica: no se publica.");
+    if (seen.has(id)) return report("error", "duplicate_clinic", `El ID «${id}» está repetido: solo se publica la primera fila.`);
     seen.add(id);
-    clinics.push(parsed.data);
+
+    const locations = parseLocations(get("address"));
+    if (!locations.length) report("warning", "missing_address", "No tiene dirección.");
+
+    const scripts = parseScripts(get("script"), get("scriptLink"), linkAt(i + 1, infoColumns.index.scriptLink));
+    if (!get("script") && !get("scriptLink")) report("warning", "missing_script", "No tiene script asignado.");
+
+    const agenda = byId.get(id)?.schedules ?? [];
+    byId.delete(id);
+    if (!agenda.length) report("warning", "missing_schedule", "No tiene ninguna fila en «Copia de Horarios».");
+
+    const valuePoints = splitSections(get("valuePoints"));
+    const financing = splitSections(get("financing"));
+    const promotion = splitSections(get("promotion"));
+    const longTerm = splitLongTerm(get("longTerm"));
+    const mbCriteria = splitSections(get("mbCriteria"));
+
+    const named = new Set<TreatmentKey>(
+      [...agenda, ...scripts, ...valuePoints, ...financing, ...promotion, ...longTerm].flatMap((x) => x.treatments),
+    );
+    const notes = get("notes") || null;
+
+    const candidate: Clinic = {
+      id,
+      name,
+      locations,
+      valuePoints,
+      scripts,
+      financing,
+      aid: orNull(get("aid")),
+      insurance: orNull(get("insurance")),
+      reminder: orNull(get("reminder")),
+      whatsapp: orNull(get("whatsapp")),
+      sameDay: orNull(get("sameDay")),
+      longTerm,
+      promotion,
+      mbCriteria,
+      mbLinks: parseLinks(get("mbLinks"), linkAt(i + 1, infoColumns.index.mbLinks)),
+      mbInfo: orNull(get("mbInfo")),
+      notes,
+      platform: parsePlatform([notes, ...agenda.map((s) => s.notes)].filter(Boolean).join("\n")),
+      treatments: TREATMENT_KEYS.filter((key) => named.has(key)),
+      schedules: agenda,
+      source: { row },
+    };
+
+    const parsed = ClinicSchema.safeParse(candidate);
+    if (parsed.success) clinics.push(parsed.data);
+    else report("error", "invalid_clinic", "No se pudo leer la fila: revisa enlaces y campos.");
   });
 
-  const blocked = log.issues.some((issue) => BLOCKING_ISSUE_CODES.includes(issue.code));
-  return { clinics, issues: log.issues, blocked };
+  for (const [id, entry] of byId) {
+    issues.push(
+      issue("warning", "schedule_without_clinic", SHEET_NAMES.schedules, entry.row, entry.name, `El ID «${id}» no está en «Copia de Información clínicas»: su horario no se muestra.`),
+    );
+  }
+
+  return { clinics, issues, blocked: false };
 }
+
+export { WEEKDAYS };
+export { SHEET_ALIASES, SHEET_NAMES, INFO_COLUMNS, SCHEDULE_COLUMNS } from "./mapping";
+export { fold } from "./text";

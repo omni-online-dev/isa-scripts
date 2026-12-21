@@ -9,24 +9,22 @@ export const IssueSeveritySchema = z.enum(["error", "warning", "info"]);
 export type IssueSeverity = z.infer<typeof IssueSeveritySchema>;
 
 export const ISSUE_CODES = [
-  // Estructura de la hoja: detienen la sincronización.
+  // Estructura: detienen la sincronización.
   "missing_required_column",
   "sheet_not_found",
+  "scripts_not_found",
   /** La publicación eliminaría demasiadas clínicas de golpe: se detiene por seguridad. */
   "suspicious_drop",
-  // Activos
+  // Contenido
   "new_column_detected",
-  "row_without_treatment",
-  "unknown_treatment",
-  "unknown_status",
-  "missing_ficha_link",
-  "broken_ficha_link",
-  // Fichas
-  "missing_address",
-  "missing_schedule",
-  "unrecognized_label",
-  "treatment_not_in_activos",
+  "missing_id",
   "duplicate_clinic",
+  "missing_address",
+  "missing_script",
+  "script_tab_not_found",
+  "missing_schedule",
+  "schedule_without_clinic",
+  "unknown_treatment",
   "invalid_clinic",
 ] as const;
 export const IssueCodeSchema = z.enum(ISSUE_CODES);
@@ -36,6 +34,7 @@ export type IssueCode = z.infer<typeof IssueCodeSchema>;
 export const BLOCKING_ISSUE_CODES: readonly IssueCode[] = [
   "missing_required_column",
   "sheet_not_found",
+  "scripts_not_found",
   "suspicious_drop",
 ];
 

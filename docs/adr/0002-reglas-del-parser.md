@@ -1,6 +1,6 @@
 # ADR 0002 · Reglas del parser de la Master
 
-**Estado:** aplicado en WP-05 y WP-06. Los puntos marcados «a confirmar» necesitan el visto bueno de Operaciones.
+**Estado:** sustituido por el [ADR 0004](0004-hojas-copia-y-documento-de-guiones.md). Se conserva como historia. Los puntos marcados «a confirmar» necesitan el visto bueno de Operaciones.
 
 ## Reglas
 
