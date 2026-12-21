@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronRight, CornerDownRight, MessageCircle } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { ScriptBlock, ScriptStep, ScriptTab, TreatmentKey } from "@/core/schema";
 import { fillLine, plainText, type FillContext } from "@/core/scripts";
 import { cn } from "@/lib/utils";
@@ -9,13 +9,18 @@ import { CopyButton } from "@/components/ui/bits";
 
 /** Una línea del guion con los datos de la clínica resaltados y los huecos marcados. */
 export function Line({ text, context }: { text: string; context: FillContext }) {
+  const segments = fillLine(text, context);
+  // Un dato largo (puntos de valor) se lee mejor en su propio bloque.
+  const long = (i: number) => segments[i]?.type === "value" && segments[i].text.length > 90;
+  const punctuation = /^\s*[.,;:]+/;
   return (
     <>
-      {fillLine(text, context).map((segment, i) => {
-        if (segment.type === "text") return <span key={i}>{segment.text}</span>;
+      {segments.map((segment, i) => {
+        // La puntuación que sigue a un bloque se queda dentro de él, no suelta en otra línea.
+        if (segment.type === "text") return <span key={i}>{long(i - 1) ? segment.text.replace(punctuation, "") : segment.text}</span>;
         if (segment.type === "blank") {
           return (
-            <span key={i} className="mx-0.5 rounded border border-dashed border-amber-400 bg-amber-50 px-1.5 text-[0.85em] font-medium text-amber-800">
+            <span key={i} className="mx-0.5 border-b border-dashed border-amber-500 px-0.5 font-medium text-amber-700">
               {segment.text}
             </span>
           );
@@ -24,12 +29,12 @@ export function Line({ text, context }: { text: string; context: FillContext }) 
           <strong
             key={i}
             className={cn(
-              "rounded bg-cyan-50 px-1 font-semibold text-cyan-900",
-              // Un dato largo (puntos de valor) se lee mejor en su propio bloque.
-              segment.text.length > 90 && "my-1.5 block border-l-2 border-omni px-3 py-2 font-medium",
+              "font-semibold text-cyan-800",
+              long(i) && "my-2 block border-l-2 border-cyan-300 pl-3 font-medium",
             )}
           >
             {segment.text}
+            {long(i) && segments[i + 1]?.type === "text" && segments[i + 1]?.text.match(punctuation)?.[0].trim()}
           </strong>
         );
       })}
@@ -47,10 +52,9 @@ function Block({ block, context }: { block: ScriptBlock; context: FillContext })
   }
   if (block.kind === "reply") {
     return (
-      <p className="flex items-center gap-2 text-xs font-medium text-slate-400">
+      <p className="flex items-center gap-1.5 text-xs text-slate-400">
         <MessageCircle aria-hidden className="size-3.5" />
         {block.text}
-        <span aria-hidden className="h-px flex-1 bg-line" />
       </p>
     );
   }
@@ -137,8 +141,8 @@ function Step({
   const [main, ...alternatives] = branches;
 
   return (
-    <li className={cn("card overflow-hidden", done && "opacity-60")}>
-      <div className="flex items-center gap-3 px-5 pt-4">
+    <li className="px-4 py-4 sm:px-6 sm:py-5">
+      <div className="flex items-center gap-3">
         <button
           type="button"
           onClick={onToggle}
@@ -146,54 +150,45 @@ function Step({
           aria-label={done ? `Desmarcar el paso ${number}` : `Marcar el paso ${number} como hecho`}
           title={done ? "Desmarcar" : "Marcar como hecho"}
           className={cn(
-            "flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums transition-colors",
-            done ? "bg-emerald-500 text-white" : "bg-ink text-white hover:bg-omni",
+            "flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums transition-colors",
+            done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 text-slate-600 hover:border-omni hover:text-omni",
           )}
         >
           {done ? <Check aria-hidden className="size-4" /> : number}
         </button>
-        <h3 className="eyebrow flex-1 text-slate-600">{step.title}</h3>
-        <CopyButton text={spoken(main!.blocks, context)} name={`Copiar el paso ${number}`} />
+        <h3 className={cn("eyebrow flex-1", done && "text-slate-400 line-through")}>{step.title}</h3>
+        <CopyButton text={spoken(main!.blocks, context)} name={`Copiar el paso ${number}`} className="text-slate-400" />
       </div>
 
       {!done && (
-        <div className="space-y-3 px-5 pb-5 pt-3">
+        <div className="mt-3 space-y-3 sm:pl-10">
           {main!.blocks.map((block, i) => (
             <Block key={i} block={block} context={context} />
           ))}
           {alternatives.map((branch, i) =>
             branch.blocks.length === 0 ? (
-              <Condition key={i}>
-                <p className="px-3 py-2 text-sm font-medium text-amber-900">
-                  <Line text={branch.condition!} context={context} />
-                </p>
-              </Condition>
+              <p key={i} className="border-l-2 border-amber-300 pl-3 text-sm font-medium text-amber-800">
+                <Line text={branch.condition!} context={context} />
+              </p>
             ) : (
-              <Condition key={i}>
-                <details className="group">
-                  <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100/60">
-                    <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-90" />
-                    {branch.condition}
-                  </summary>
-                  <div className="space-y-3 border-t border-amber-200 bg-white p-4">
-                    {branch.blocks.map((block, j) => (
-                      <Block key={j} block={block} context={context} />
-                    ))}
-                  </div>
-                </details>
-              </Condition>
+              <details key={i} className="group border-l-2 border-amber-300">
+                <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-r-lg pl-2 pr-3 text-sm font-medium text-amber-800 hover:bg-amber-50">
+                  <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-90" />
+                  {branch.condition}
+                </summary>
+                <div className="space-y-3 py-2 pl-3">
+                  {branch.blocks.map((block, j) => (
+                    <Block key={j} block={block} context={context} />
+                  ))}
+                </div>
+              </details>
             ),
           )}
         </div>
       )}
-      {done && <div className="pb-4" />}
     </li>
   );
 }
-
-const Condition = ({ children }: { children: ReactNode }) => (
-  <div className="overflow-hidden rounded-lg border border-amber-200 bg-amber-50">{children}</div>
-);
 
 /** El estado de «hecho» se reinicia al cambiar de clínica o de guion (ver `key` en quien lo usa). */
 export function Speech({ tab, context, treatment }: { tab: ScriptTab; context: FillContext; treatment: TreatmentKey | null }) {
@@ -206,30 +201,18 @@ export function Speech({ tab, context, treatment }: { tab: ScriptTab; context: F
     });
 
   return (
-    <div>
-      {tab.intro.length > 0 && (
-        <details className="mb-3 rounded-lg border border-line bg-white px-4 py-2 text-sm text-slate-600">
-          <summary className="cursor-pointer font-medium text-slate-700">Sobre este guion</summary>
-          {tab.intro.map((line, i) => (
-            <p key={i} className="mt-2">
-              {line}
-            </p>
-          ))}
-        </details>
-      )}
-      <ol className="space-y-3">
-        {tab.steps.map((step, i) => (
-          <Step
-            key={i}
-            step={step}
-            number={i + 1}
-            done={done.has(i)}
-            onToggle={() => toggle(i)}
-            context={context}
-            treatment={treatment}
-          />
-        ))}
-      </ol>
-    </div>
+    <ol className="divide-y divide-line">
+      {tab.steps.map((step, i) => (
+        <Step
+          key={i}
+          step={step}
+          number={i + 1}
+          done={done.has(i)}
+          onToggle={() => toggle(i)}
+          context={context}
+          treatment={treatment}
+        />
+      ))}
+    </ol>
   );
 }

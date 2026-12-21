@@ -39,12 +39,15 @@ export function SearchBox({
   onFilter,
   onSelect,
   autoFocus,
+  compact,
 }: {
   clinics: Clinic[];
   filter: Filter;
   onFilter: (filter: Filter) => void;
   onSelect: (clinic: Clinic) => void;
   autoFocus?: boolean;
+  /** En el panel lateral el filtro es un desplegable: ocupa una línea. */
+  compact?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const present = TREATMENT_KEYS.filter((key) => clinics.some((c) => c.treatments.includes(key)));
@@ -87,6 +90,21 @@ export function SearchBox({
           className="h-10 w-full rounded-lg border border-line bg-white pl-10 pr-3 text-sm text-slate-900 shadow-sm outline-none placeholder:text-slate-500 hover:border-slate-300 focus:border-omni focus:ring-2 focus:ring-cyan-100"
         />
       </div>
+      {compact ? (
+        <select
+          aria-label="Filtrar por tratamiento"
+          value={filter.treatment ?? ""}
+          onChange={(event) => onFilter({ ...filter, treatment: (event.target.value || null) as TreatmentKey | null })}
+          className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-sm text-slate-700"
+        >
+          <option value="">Todos los tratamientos</option>
+          {present.map((key) => (
+            <option key={key} value={key}>
+              {TREATMENT_LABELS[key]}
+            </option>
+          ))}
+        </select>
+      ) : (
       <div role="group" aria-label="Filtrar por tratamiento" className="flex flex-wrap gap-1.5">
         {[null, ...present].map((key) => (
           <button
@@ -105,6 +123,7 @@ export function SearchBox({
           </button>
         ))}
       </div>
+      )}
     </div>
   );
 }

@@ -27,15 +27,6 @@ export function mapsUrl(clinic: Clinic, location: Location): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${clinic.name}, ${location.address}`)}`;
 }
 
-/** Mensaje de ubicación para mandar al paciente por WhatsApp. */
-export function locationMessage(clinic: Clinic, location: Location, patient: string): string {
-  return [
-    `Hola${patient.trim() ? ` ${patient.trim()}` : ""}, te compartimos la ubicación de ${clinic.name}:`,
-    `📍 ${location.address}${location.reference ? ` (${location.reference})` : ""}`,
-    mapsUrl(clinic, location),
-  ].join("\n");
-}
-
 /** Día laborable de una fecha; null en fin de semana. */
 export function weekdayOf(date: Date): Weekday | null {
   return WEEKDAYS[date.getDay() - 1] ?? null;

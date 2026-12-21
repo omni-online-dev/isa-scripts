@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoMaster, demoScripts } from "../../../fixtures/demo";
 import { parseMaster } from "../master";
-import { acceptedDocs, buildContext, parseScriptDocument, plainText, selectScript } from "./index";
+import { acceptedDocs, buildContext, parseScriptDocument, plainText, selectScript, sourceUrl } from "./index";
 
 const tabs = parseScriptDocument(demoScripts);
 const clinics = parseMaster(demoMaster).clinics;
@@ -45,6 +45,14 @@ describe("plainText", () => {
 
   it("lista los documentos que admite la clínica", () => {
     expect(acceptedDocs(norte.financing)).toBe("DNI o NIE");
+  });
+});
+
+describe("sourceUrl", () => {
+  it("usa el enlace de la Master y, para los guiones comunes, el mismo documento", () => {
+    expect(sourceUrl(tab("t.demoorto"), clinics, tabs)).toBe("https://docs.google.com/document/d/DEMO/edit?tab=t.demoorto");
+    expect(sourceUrl(tab("t.democonf"), clinics, tabs)).toBe("https://docs.google.com/document/d/DEMO/edit?tab=t.democonf");
+    expect(sourceUrl(tab("t.democonf"), [], tabs)).toBeNull();
   });
 });
 

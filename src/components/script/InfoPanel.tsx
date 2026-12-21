@@ -169,8 +169,9 @@ export function InfoPanel({ clinic, treatment, site, selection, context }: Props
   const longTerm = sectionsFor(clinic.longTerm, treatment).flatMap((s) => s.lines);
 
   return (
-    <div>
-      <div role="tablist" aria-label="Información de la clínica" className="sticky top-0 z-10 flex gap-1 bg-surface pb-3">
+    <div className="flex flex-col lg:min-h-0 lg:flex-1">
+      {/* La barra de pestañas queda fuera de la zona que se desplaza: nada pasa por detrás. */}
+      <div role="tablist" aria-label="Información de la clínica" className="flex shrink-0 gap-1 border-b border-line bg-white px-3 py-2">
         {PANEL_TABS.map((value) => (
           <button
             key={value}
@@ -179,8 +180,8 @@ export function InfoPanel({ clinic, treatment, site, selection, context }: Props
             aria-selected={tab === value}
             onClick={() => setTab(value)}
             className={cn(
-              "h-9 flex-1 rounded-lg text-sm font-medium transition-colors",
-              tab === value ? "bg-white text-slate-900 shadow-sm ring-1 ring-line" : "text-slate-500 hover:bg-white/70 hover:text-slate-900",
+              "h-9 min-w-0 flex-1 rounded-lg text-sm font-medium transition-colors",
+              tab === value ? "bg-cyan-50 text-cyan-800" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900",
             )}
           >
             {PANEL_LABELS[value]}
@@ -188,7 +189,7 @@ export function InfoPanel({ clinic, treatment, site, selection, context }: Props
         ))}
       </div>
 
-      <div role="tabpanel" aria-label={PANEL_LABELS[tab]} className="space-y-3">
+      <div role="tabpanel" aria-label={PANEL_LABELS[tab]} className="space-y-3 p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
         {tab === "clave" && (
           <>
             <ByTreatment title="Puntos de valor" sections={clinic.valuePoints} treatment={treatment} />
@@ -266,6 +267,15 @@ export function InfoPanel({ clinic, treatment, site, selection, context }: Props
         {tab === "notas" && (
           <>
             <Plain title="Notas especiales" value={clinic.notes} />
+            {selection.tab && selection.tab.intro.length > 0 && (
+              <Card title="Sobre este guion">
+                {selection.tab.intro.map((line, i) => (
+                  <p key={i} className="mt-1 first:mt-0">
+                    {line}
+                  </p>
+                ))}
+              </Card>
+            )}
             <Card title="Guiones asignados en la Master">
               {clinic.scripts.length ? (
                 <ul className="space-y-2">

@@ -47,6 +47,21 @@ function generalObjections(tabs: ScriptTab[], treatment: TreatmentKey | null): O
   return tabs.find((t) => word.test(t.title) && t.objections.length)?.objections ?? [];
 }
 
+/**
+ * Dirección de la pestaña en Google Docs. La Master solo enlaza los guiones de cada
+ * clínica; los comunes (confirmación, inglés…) viven en el mismo documento.
+ */
+export function sourceUrl(tab: ScriptTab, clinics: Clinic[], tabs: ScriptTab[]): string | null {
+  const known = new Set(tabs.map((t) => t.id));
+  const refs = clinics
+    .flatMap((c) => c.scripts)
+    .filter((ref) => ref.url?.startsWith("https://docs.google.com/document/") && ref.tabId && known.has(ref.tabId));
+  const own = refs.find((ref) => ref.tabId === tab.id);
+  if (own) return own.url;
+  const base = refs[0]?.url?.split(/[?#]/)[0];
+  return base ? `${base}?tab=${tab.id}` : null;
+}
+
 export function selectScript(
   clinic: Clinic,
   treatment: TreatmentKey | null,
