@@ -4,6 +4,7 @@ import { google, type sheets_v4 } from "googleapis";
 import {
   INFO_COLUMNS,
   SCHEDULE_COLUMNS,
+  SERVICE_COLUMNS,
   SHEET_ALIASES,
   SHEET_NAMES,
   fold,
@@ -47,8 +48,12 @@ function whitelist(data: SheetData, columns: Record<string, string>): SheetData 
   };
 }
 
-export function applyWhitelist({ info, schedules }: MasterInput): MasterInput {
-  return { info: whitelist(info, INFO_COLUMNS), schedules: whitelist(schedules, SCHEDULE_COLUMNS) };
+export function applyWhitelist({ info, schedules, services }: MasterInput): MasterInput {
+  return {
+    info: whitelist(info, INFO_COLUMNS),
+    schedules: whitelist(schedules, SCHEDULE_COLUMNS),
+    ...(services && { services: whitelist(services, SERVICE_COLUMNS) }),
+  };
 }
 
 type Cell = sheets_v4.Schema$CellData;
@@ -113,9 +118,10 @@ export class GoogleMasterSource implements MasterSource {
     const titles = (meta.data.sheets ?? []).flatMap((s) => s.properties?.title ?? []);
     const info = findTab(titles, "info");
     const schedules = findTab(titles, "schedules");
+    const services = findTab(titles, "services");
 
     const [spreadsheet, document] = await Promise.all([
-      sheets.spreadsheets.get({ spreadsheetId: this.spreadsheetId, ranges: [quote(info), quote(schedules)], fields: FIELDS }),
+      sheets.spreadsheets.get({ spreadsheetId: this.spreadsheetId, ranges: [quote(info), quote(schedules), quote(services)], fields: FIELDS }),
       docs.documents.get({ documentId: this.scriptsDocumentId, includeTabsContent: true }),
     ]);
 
@@ -123,6 +129,7 @@ export class GoogleMasterSource implements MasterSource {
       master: applyWhitelist({
         info: toSheetData(spreadsheet.data, info),
         schedules: toSheetData(spreadsheet.data, schedules),
+        services: toSheetData(spreadsheet.data, services),
       }),
       scripts: document.data as ScriptDocument,
     };
@@ -148,11 +155,11 @@ export class FileMasterSource implements MasterSource {
     const [master, scripts] = await Promise.all(
       [this.masterFile, this.scriptsFile].map(async (file) => JSON.parse(await fs.readFile(file, "utf8"))),
     );
-    const { info, schedules } = (master ?? {}) as Partial<Record<keyof MasterInput, unknown>>;
+    const { info, schedules, services } = (master ?? {}) as Partial<Record<keyof MasterInput, unknown>>;
     if (!isSheet(info)) throw new MasterSheetNotFoundError(SHEET_NAMES.info);
     if (!isSheet(schedules)) throw new MasterSheetNotFoundError(SHEET_NAMES.schedules);
     // Admite la respuesta de la API tal cual o envuelta en `content`.
-    return { master: applyWhitelist({ info, schedules }), scripts: (scripts?.content ?? scripts) as ScriptDocument };
+    return { master: applyWhitelist({ info, schedules, ...(isSheet(services) && { services }) }), scripts: (scripts?.content ?? scripts) as ScriptDocument };
   }
 }
 

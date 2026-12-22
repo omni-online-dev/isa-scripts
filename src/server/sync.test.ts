@@ -9,6 +9,7 @@ import {
   SyncBusyError,
   checksumOf,
   diffClinics,
+  publishScriptLink,
   rollbackTo,
   runSync,
   stableStringify,
@@ -232,5 +233,20 @@ describe("huella y diferencias", () => {
       changed: [b.id],
       removed: [a.id],
     });
+  });
+});
+
+describe("publishScriptLink", () => {
+  it("publica la pestaña elegida y permite volver a la Master", async () => {
+    const store = new MemoryClinicStore();
+    const source = sourceOf(demoMaster);
+    await runSync({ source, store, trigger: "admin" });
+    const tabOf = async () => (await store.getCurrent())!.clinics.find((c) => c.id === "demo-norte")!.scripts[0]!.tabId;
+
+    expect(await publishScriptLink({ source, store }, "demo-norte", "implantes", "t.demoorto")).toBe(true);
+    expect(await tabOf()).toBe("t.demoorto");
+    expect(await publishScriptLink({ source, store }, "demo-norte", "implantes", null)).toBe(true);
+    expect(await tabOf()).toBe("t.demoimpl");
+    expect(await store.getScriptLinks()).toEqual({});
   });
 });

@@ -8,7 +8,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## Contexto
 
-Herramienta interna de Omni Dental. Los agentes del call center (ISA) la usan en llamadas en vivo para leer el guion y los datos de cada clínica. Los datos salen de la Master Operativa (las pestañas «Copia de Información clínicas» y «Copia de Horarios») y de un documento de Google Docs con los guiones, y se sincronizan solos; nadie los edita en la app. Plan completo en `docs/ROADMAP.md`.
+Herramienta interna de Omni Dental. Los agentes del call center (ISA) la usan en llamadas en vivo para leer el guion y los datos de cada clínica. Los datos salen de la Master Operativa (las pestañas «Copia de Información clínicas» y «Copia de Horarios»; los servicios contratados, de «Activos») y de un documento de Google Docs con los guiones, y se sincronizan solos; nadie los edita en la app. Plan completo en `docs/ROADMAP.md`.
 
 ## Arquitectura en una frase
 
@@ -30,7 +30,7 @@ Herramienta interna de Omni Dental. Los agentes del call center (ISA) la usan en
 ## Reglas
 
 1. **Contrato primero.** Los cambios en `src/core/schema` van en su propio PR y solo los hace el agente Arquitecto.
-2. **Lista blanca.** Solo se publican las columnas de `INFO_COLUMNS` y `SCHEDULE_COLUMNS` y los campos de `ClinicSchema`. Añadir uno es una decisión de seguridad y la aprueba una persona.
+2. **Lista blanca.** Solo se leen las columnas de `INFO_COLUMNS`, `SCHEDULE_COLUMNS` y `SERVICE_COLUMNS` y los campos de `ClinicSchema`. Añadir uno es una decisión de seguridad y la aprueba una persona.
 3. **Datos reales fuera del repositorio.** Nada de `.xlsx`, volcados de la Master, presupuestos, notas ni credenciales. Los tests usan fixtures anonimizadas de `fixtures/`.
 4. **Columnas por nombre.** Nunca se lee la Master por posición.
 5. **El parser no lanza excepciones por datos mal escritos.** Devuelve incidencias (`SyncIssue`) con un mensaje que entienda quien edita la Master.

@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import type { DocumentReference, Firestore, WriteBatch } from "firebase-admin/firestore";
 import type { Clinic, ScriptTab, SyncRun, SyncTrigger } from "@/core/schema";
+import type { ScriptLinks, ScriptSlot } from "@/core/scripts";
 import { getAdminDb, projectId } from "./firebaseAdmin";
 
 /** Lo que está publicado ahora mismo. */
@@ -49,8 +50,22 @@ export interface ClinicStore {
   /** Fecha de modificación de la hoja que ya se procesó. null si nunca se ha comprobado. */
   getWatermark(): Promise<string | null>;
   setWatermark(modifiedTime: string): Promise<void>;
+  /** Pestañas elegidas en Administración. */
+  getScriptLinks(): Promise<ScriptLinks>;
+  /** `tabId` null: se borra la elección y vuelve a mandar la Master. */
+  setScriptLink(clinicId: string, slot: ScriptSlot, tabId: string | null): Promise<void>;
   acquireLock(ttlMs: number): Promise<boolean>;
   releaseLock(): Promise<void>;
+}
+
+function withLink(links: ScriptLinks, clinicId: string, slot: ScriptSlot, tabId: string | null): ScriptLinks {
+  const next = structuredClone(links);
+  const clinic = { ...next[clinicId] };
+  if (tabId) clinic[slot] = tabId;
+  else delete clinic[slot];
+  if (Object.keys(clinic).length) next[clinicId] = clinic;
+  else delete next[clinicId];
+  return next;
 }
 
 /** Para tests y para desarrollo local sin credenciales. No persiste nada. */
@@ -63,6 +78,16 @@ export class MemoryClinicStore implements ClinicStore {
   private current: { version: number; checksum: string } | null = null;
   private lockedUntil = 0;
   private watermark: string | null = null;
+
+  private links: ScriptLinks = {};
+
+  async getScriptLinks(): Promise<ScriptLinks> {
+    return structuredClone(this.links);
+  }
+
+  async setScriptLink(clinicId: string, slot: ScriptSlot, tabId: string | null): Promise<void> {
+    this.links = withLink(this.links, clinicId, slot, tabId);
+  }
 
   async getWatermark(): Promise<string | null> {
     return this.watermark;
@@ -120,7 +145,7 @@ type Write = (batch: WriteBatch) => void;
 
 /**
  * Datos bajo `env/{ns}` para que staging y producción puedan compartir proyecto:
- * `clinics/{id}`, `scripts/{id}`, `meta/current`, `meta/lock`, `syncRuns/{autoId}`, `snapshots/{version}`.
+ * `clinics/{id}`, `scripts/{id}`, `meta/current`, `meta/scriptLinks`, `meta/lock`, `syncRuns/{autoId}`, `snapshots/{version}`.
  */
 export class FirestoreClinicStore implements ClinicStore {
   private readonly root: DocumentReference;
@@ -148,6 +173,21 @@ export class FirestoreClinicStore implements ClinicStore {
   }
   private get watch() {
     return this.root.collection("meta").doc("watch");
+  }
+
+  private get scriptLinks() {
+    return this.root.collection("meta").doc("scriptLinks");
+  }
+
+  async getScriptLinks(): Promise<ScriptLinks> {
+    return ((await this.scriptLinks.get()).data()?.links ?? {}) as ScriptLinks;
+  }
+
+  async setScriptLink(clinicId: string, slot: ScriptSlot, tabId: string | null): Promise<void> {
+    await this.db.runTransaction(async (tx) => {
+      const links = ((await tx.get(this.scriptLinks)).data()?.links ?? {}) as ScriptLinks;
+      tx.set(this.scriptLinks, { links: withLink(links, clinicId, slot, tabId) });
+    });
   }
 
   async getWatermark(): Promise<string | null> {

@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { z } from "zod";
 import { SHEET_NAMES, parseMaster } from "@/core/master";
-import { parseScriptDocument } from "@/core/scripts";
+import { applyScriptLinks, parseScriptDocument, type ScriptSlot } from "@/core/scripts";
 import {
   ClinicSchema,
   ScriptTabSchema,
@@ -151,6 +151,8 @@ function missingTabs(clinics: Clinic[], scripts: ScriptTab[]): SyncIssue[] {
   return clinics.flatMap((clinic) =>
     clinic.scripts
       .filter((ref) => !ref.tabId || !ids.has(ref.tabId))
+      // Las clínicas sin servicios pueden tener el guion en un documento propio.
+      .filter((ref) => !(ref.url && !ref.tabId && !clinic.treatments.length))
       .map((ref): SyncIssue => ({
         severity: "warning",
         code: "script_tab_not_found",
@@ -184,14 +186,24 @@ async function syncOnce(
     );
   }
 
-  const { clinics, issues, blocked } = parseMaster(data.master);
-  if (blocked) return outcome("blocked", null, clinics.length, issues);
+  const parsed = parseMaster(data.master, { scriptsDocumentId: data.scripts.documentId });
+  const { issues, blocked } = parsed;
+  if (blocked) return outcome("blocked", null, parsed.clinics.length, issues);
 
   const scripts = parseScriptDocument(data.scripts);
   if (!scripts.length) {
     return blockedBy("scripts_not_found", "Documento de guiones", "No se ha podido leer ningún guion. No se ha publicado nada.");
   }
-  const all = [...issues, ...missingTabs(clinics, scripts)];
+  const { clinics, broken } = applyScriptLinks(parsed.clinics, await store.getScriptLinks(), scripts, data.scripts.documentId);
+  const lost = broken.map(({ clinic }): SyncIssue => ({
+    severity: "warning",
+    code: "script_tab_not_found",
+    sheet: "Administración",
+    row: null,
+    clinic: clinic.name,
+    message: "La pestaña elegida en Administración ya no existe: se usa el enlace de la Master.",
+  }));
+  const all = [...issues, ...lost, ...missingTabs(clinics, scripts)];
 
   const current = await store.getCurrent();
   const drop = suspiciousDrop(current, clinics.length);
@@ -256,6 +268,28 @@ export function runSync({
   return recordedRun(store, trigger, startedAt, lockWaitMs, () =>
     syncOnce(source, store, trigger, startedAt),
   );
+}
+
+/**
+ * Guarda la pestaña elegida en Administración y publica. Devuelve false si queda guardada
+ * pero sin publicar; entonces se publica en la siguiente comprobación de cada minuto.
+ */
+export async function publishScriptLink(
+  { source, store }: Pick<RunSyncOptions, "source" | "store">,
+  clinicId: string,
+  slot: ScriptSlot,
+  tabId: string | null,
+): Promise<boolean> {
+  await store.setScriptLink(clinicId, slot, tabId);
+  try {
+    const run = await runSync({ source, store, trigger: "admin" });
+    if (run.status === "published" || run.status === "unchanged") return true;
+  } catch (error) {
+    if (!(error instanceof SyncBusyError)) throw error;
+  }
+  // Sin esto, la comprobación no volvería a leer hasta que alguien editara la Master.
+  await store.setWatermark("");
+  return false;
 }
 
 /**

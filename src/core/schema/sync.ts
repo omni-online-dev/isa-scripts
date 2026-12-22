@@ -24,6 +24,8 @@ export const ISSUE_CODES = [
   "script_tab_not_found",
   "missing_schedule",
   "schedule_without_clinic",
+  "service_without_clinic",
+  "not_in_services",
   "unknown_treatment",
   "invalid_clinic",
 ] as const;

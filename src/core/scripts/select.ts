@@ -41,9 +41,13 @@ export interface Selection {
   generalObjections: boolean;
 }
 
-/** Objeciones generales: el primer guion completo del tratamiento que las tenga. */
+/**
+ * Objeciones generales: el primer guion completo del tratamiento que las tenga. Solo hay
+ * generales de implantes y ortodoncia; las de uno no sirven para otro tratamiento.
+ */
 function generalObjections(tabs: ScriptTab[], treatment: TreatmentKey | null): Objection[] {
-  const word = new RegExp(treatment === "ortodoncia" ? "^ortodoncia" : "^implantes", "i");
+  if (treatment !== "implantes" && treatment !== "ortodoncia") return [];
+  const word = new RegExp(`^${treatment}`, "i");
   return tabs.find((t) => word.test(t.title) && t.objections.length)?.objections ?? [];
 }
 
@@ -77,6 +81,7 @@ export function selectScript(
   let notice: string | null = null;
   if (!tab) {
     if (shared) notice = `El documento de guiones no tiene la pestaña de «${CALL_KIND_LABELS[kind]}».`;
+    else if (ref?.url && !ref.tabId && !clinic.treatments.length) notice = "Esta clínica tiene su propio documento de guion.";
     else if (!ref) notice = "La Master no asigna un guion a esta clínica para este tratamiento.";
     else notice = `La Master indica «${ref.label}», pero el enlace no lleva a ninguna pestaña del documento. Ábrelo a mano o avisa a tu responsable.`;
   }

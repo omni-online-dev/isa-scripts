@@ -7,6 +7,7 @@ import type { TreatmentKey } from "../schema";
 export const SHEET_NAMES = {
   info: "Copia de Información clínicas",
   schedules: "Copia de Horarios",
+  services: "Activos",
 } as const;
 
 /** Nombres con los que se acepta cada pestaña, por si un día se quita el «Copia de». */
@@ -14,6 +15,7 @@ export const SHEET_ALIASES: Record<keyof typeof SHEET_NAMES, string[]> = {
   info: ["copia de informacion clinicas", "informacion clinicas"],
   // «Horarios» a secas es la hoja antigua: no se acepta.
   schedules: ["copia de horarios"],
+  services: ["activos"],
 };
 
 export const INFO_COLUMNS = {
@@ -55,9 +57,15 @@ export const SCHEDULE_COLUMNS = {
 } as const;
 export type ScheduleColumn = keyof typeof SCHEDULE_COLUMNS;
 
+/** De «Activos» solo se lee qué clínica y qué servicio: el resto de la hoja no. */
+export const SERVICE_COLUMNS = {
+  clinic: "Clínica - Tratamiento",
+} as const;
+
 /** Sin estas columnas no se publica nada. */
 export const REQUIRED_INFO: InfoColumn[] = ["id", "name", "address", "script"];
 export const REQUIRED_SCHEDULE: ScheduleColumn[] = ["id", "treatment", "lunes"];
+export const REQUIRED_SERVICES: Array<keyof typeof SERVICE_COLUMNS> = ["clinic"];
 
 /** Raíces con las que se reconoce un tratamiento en un texto sin tildes. */
 export const TREATMENT_PATTERNS: Array<[TreatmentKey, RegExp]> = [

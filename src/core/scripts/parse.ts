@@ -22,6 +22,7 @@ export interface DocTab {
   childTabs?: DocTab[] | null;
 }
 export interface ScriptDocument {
+  documentId?: string | null;
   tabs?: DocTab[] | null;
 }
 

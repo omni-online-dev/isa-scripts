@@ -19,9 +19,12 @@ import {
   INFO_COLUMNS,
   REQUIRED_INFO,
   REQUIRED_SCHEDULE,
+  REQUIRED_SERVICES,
   SCHEDULE_COLUMNS,
+  SERVICE_COLUMNS,
   SHEET_NAMES,
 } from "./mapping";
+import { matchClinic, parseServiceRow } from "./services";
 import {
   clean,
   fold,
@@ -44,6 +47,8 @@ export interface SheetData {
 export interface MasterInput {
   info: SheetData;
   schedules: SheetData;
+  /** «Activos». Sin ella, los tratamientos salen solo de las dos pestañas «Copia de…». */
+  services?: SheetData;
 }
 
 export interface ParsedMaster {
@@ -137,8 +142,43 @@ function parseSchedules(
   return byId;
 }
 
-/** Empareja cada línea de «Script» con el enlace de la misma posición. */
-export function parseScripts(script: string, links: string, cellLink: string | null): ScriptRef[] {
+/** Servicios de cada clínica según «Activos». Las clínicas que no salen ahí no están en el mapa. */
+function parseServices(
+  data: SheetData,
+  index: Partial<Record<keyof typeof SERVICE_COLUMNS, number>>,
+  clinics: Array<{ id: string; name: string }>,
+  issues: SyncIssue[],
+): Map<string, Set<TreatmentKey>> {
+  const byId = new Map<string, Set<TreatmentKey>>();
+  const unmatched = new Set<string>();
+  data.values.slice(1).forEach((cells, i) => {
+    const entry = parseServiceRow(reader(cells, index)("clinic"), i + 2);
+    if (!entry) return;
+    const report = (code: IssueCode, message: string) =>
+      issues.push(issue("warning", code, SHEET_NAMES.services, entry.row, entry.clinic, message));
+    const clinic = matchClinic(entry.clinic, clinics);
+    if (!clinic) {
+      if (!unmatched.has(entry.clinic)) {
+        report("service_without_clinic", "Está en «Activos» pero no en «Copia de Información clínicas»: no sale en la app.");
+      }
+      unmatched.add(entry.clinic);
+      return;
+    }
+    if (entry.service && !entry.treatments.length) report("unknown_treatment", `No se reconoce el servicio «${entry.service}».`);
+    const found = byId.get(clinic.id) ?? new Set<TreatmentKey>();
+    entry.treatments.forEach((key) => found.add(key));
+    byId.set(clinic.id, found);
+  });
+  return byId;
+}
+
+const documentOf = (url: string) => url.match(/\/document\/d\/([^/?#]+)/)?.[1] ?? null;
+
+/**
+ * Empareja cada línea de «Script» con el enlace de la misma posición. Con `documentId`,
+ * un enlace a otro documento no cuenta como pestaña: «t.0» existe en todos.
+ */
+export function parseScripts(script: string, links: string, cellLink: string | null, documentId?: string | null): ScriptRef[] {
   const names = lines(script);
   const urls = urlsIn(links);
   if (!urls.length && cellLink) urls.push(cellLink);
@@ -150,7 +190,10 @@ export function parseScripts(script: string, links: string, cellLink: string | n
     return {
       label: label || "Guion",
       treatments: count === 1 ? [] : treatmentsIn(label),
-      tabId: url?.match(/[?&#]tab=(t\.[a-z0-9]+)/i)?.[1] ?? null,
+      tabId:
+        url && (!documentId || (documentOf(url) ?? documentId) === documentId)
+          ? (url.match(/[?&#]tab=(t\.[a-z0-9]+)/i)?.[1] ?? null)
+          : null,
       url,
     };
   });
@@ -173,14 +216,19 @@ function parseLinks(value: string, cellLink: string | null): Link[] {
   return links.length || !cellLink ? links : [{ label: null, url: cellLink }];
 }
 
-export function parseMaster({ info, schedules }: MasterInput): ParsedMaster {
+export function parseMaster(
+  { info, schedules, services }: MasterInput,
+  { scriptsDocumentId }: { scriptsDocumentId?: string | null } = {},
+): ParsedMaster {
   const issues: SyncIssue[] = [];
   const infoColumns = resolveColumns(info.values[0] ?? [], INFO_COLUMNS);
   const scheduleColumns = resolveColumns(schedules.values[0] ?? [], SCHEDULE_COLUMNS);
+  const serviceColumns = resolveColumns(services?.values[0] ?? [], SERVICE_COLUMNS);
 
   for (const [sheet, required, index, labels] of [
     [SHEET_NAMES.info, REQUIRED_INFO, infoColumns.index, INFO_COLUMNS],
     [SHEET_NAMES.schedules, REQUIRED_SCHEDULE, scheduleColumns.index, SCHEDULE_COLUMNS],
+    [SHEET_NAMES.services, services ? REQUIRED_SERVICES : [], serviceColumns.index, SERVICE_COLUMNS],
   ] as const) {
     for (const key of required) {
       if ((index as Record<string, number>)[key] === undefined) {
@@ -206,6 +254,19 @@ export function parseMaster({ info, schedules }: MasterInput): ParsedMaster {
   const linkAt = (row: number, column: number | undefined) =>
     column === undefined ? null : (info.hyperlinks?.[row]?.[column] ?? null);
 
+  const active = services
+    ? parseServices(
+        services,
+        serviceColumns.index,
+        info.values.slice(1).flatMap((cells) => {
+          const get = reader(cells, infoColumns.index);
+          const id = slug(get("id"));
+          return id && get("name") ? [{ id, name: get("name") }] : [];
+        }),
+        issues,
+      )
+    : null;
+
   const clinics: Clinic[] = [];
   const seen = new Set<string>();
 
@@ -225,7 +286,12 @@ export function parseMaster({ info, schedules }: MasterInput): ParsedMaster {
     const locations = parseLocations(get("address"));
     if (!locations.length) report("warning", "missing_address", "No tiene dirección.");
 
-    const scripts = parseScripts(get("script"), get("scriptLink"), linkAt(i + 1, infoColumns.index.scriptLink));
+    const scripts = parseScripts(
+      get("script"),
+      get("scriptLink"),
+      linkAt(i + 1, infoColumns.index.scriptLink),
+      scriptsDocumentId,
+    );
     if (!get("script") && !get("scriptLink")) report("warning", "missing_script", "No tiene script asignado.");
 
     const agenda = byId.get(id)?.schedules ?? [];
@@ -242,6 +308,9 @@ export function parseMaster({ info, schedules }: MasterInput): ParsedMaster {
       [...agenda, ...scripts, ...valuePoints, ...financing, ...promotion, ...longTerm].flatMap((x) => x.treatments),
     );
     const notes = get("notes") || null;
+    // «Activos» manda. Una clínica que no salga ahí conserva lo que digan las «Copia de…».
+    const contracted = active?.get(id);
+    if (active && !contracted) report("warning", "not_in_services", "No está en «Activos»: sus servicios salen de las pestañas «Copia de…».");
 
     const candidate: Clinic = {
       id,
@@ -262,7 +331,7 @@ export function parseMaster({ info, schedules }: MasterInput): ParsedMaster {
       mbInfo: orNull(get("mbInfo")),
       notes,
       platform: parsePlatform([notes, ...agenda.map((s) => s.notes)].filter(Boolean).join("\n")),
-      treatments: TREATMENT_KEYS.filter((key) => named.has(key)),
+      treatments: TREATMENT_KEYS.filter((key) => (contracted ?? named).has(key)),
       schedules: agenda,
       source: { row },
     };
@@ -282,5 +351,5 @@ export function parseMaster({ info, schedules }: MasterInput): ParsedMaster {
 }
 
 export { WEEKDAYS };
-export { SHEET_ALIASES, SHEET_NAMES, INFO_COLUMNS, SCHEDULE_COLUMNS } from "./mapping";
+export { SHEET_ALIASES, SHEET_NAMES, INFO_COLUMNS, SCHEDULE_COLUMNS, SERVICE_COLUMNS } from "./mapping";
 export { fold } from "./text";

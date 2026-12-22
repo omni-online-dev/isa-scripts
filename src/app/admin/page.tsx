@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { InvitesSection } from "@/components/admin/Invites";
+import { ScriptLinksSection } from "@/components/admin/ScriptLinks";
 import { RequireAuth, TopBar } from "@/components/AppShell";
 import type { SyncIssue, SyncRun } from "@/core/schema";
 import { useApi } from "@/lib/adminApi";
@@ -330,6 +331,7 @@ export default function AdminPage() {
             <h1 className="mt-2 text-2xl font-bold text-slate-900">Administración</h1>
           </div>
           <SyncSection />
+          <ScriptLinksSection />
           <InvitesSection />
           <UsersSection />
         </main>

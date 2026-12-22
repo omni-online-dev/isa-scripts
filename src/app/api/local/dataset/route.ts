@@ -3,8 +3,9 @@
  * documento de guiones guardados en disco. No existe en producción.
  */
 import { parseMaster } from "@/core/master";
-import { parseScriptDocument } from "@/core/scripts";
+import { applyScriptLinks, parseScriptDocument } from "@/core/scripts";
 import { localSource } from "@/server/master/source";
+import { getClinicStore } from "@/server/store";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +14,15 @@ export async function GET() {
 
   try {
     const { master, scripts } = await (await localSource()).read();
-    const { clinics, issues } = parseMaster(master);
+    const parsed = parseMaster(master, { scriptsDocumentId: scripts.documentId });
+    const tabs = parseScriptDocument(scripts);
+    const links = await getClinicStore().getScriptLinks();
+    const { clinics } = applyScriptLinks(parsed.clinics, links, tabs, scripts.documentId);
+    const { issues } = parsed;
     return Response.json({
       clinics,
       issues,
-      scripts: parseScriptDocument(scripts),
+      scripts: tabs,
       meta: { version: 0, publishedAt: new Date().toISOString(), clinicCount: clinics.length },
     });
   } catch (error) {

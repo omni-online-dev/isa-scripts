@@ -17,7 +17,7 @@ Administración («Sincronizar ahora») ──► POST /api/admin/sync ──►
 1. **Comprobación ligera.** Cada minuto se pregunta a Drive la fecha de modificación de la hoja y del documento (`modifiedTime`). Es solo un metadato: no se lee el contenido.
 2. **Sin cambios, no pasa nada.** Si la fecha es la misma que la última procesada (`meta/watch`), la ruta responde al momento y no registra ninguna ejecución.
 3. **Minuto de calma.** Si la hoja cambió hace menos de 60 segundos, se espera a la siguiente pasada. Evita publicar una ficha a medio escribir.
-4. **Sincronización.** Se leen «Copia de Información clínicas», «Copia de Horarios» y el documento de guiones, con la lista blanca aplicada en origen a la hoja, se interpreta y valida, y se publica solo lo que ha cambiado, en un lote atómico y con versión nueva.
+4. **Sincronización.** Se leen «Copia de Información clínicas», «Copia de Horarios», la columna de servicios de «Activos» y el documento de guiones, con la lista blanca aplicada en origen a la hoja, se interpreta y valida, y se publica solo lo que ha cambiado, en un lote atómico y con versión nueva.
 5. **Guardas.** Si falta una columna obligatoria o una pestaña, si no se lee ningún guion, o si desaparecería más de la mitad de las clínicas, no se publica y la app sigue con la última versión válida.
 
 Tiempo habitual desde la última edición hasta que lo ven los agentes: **entre 1 y 2 minutos**.
@@ -32,6 +32,7 @@ La fecha de modificación cambia con cualquier edición del archivo, también en
 | `POST /api/admin/sync` | Pantalla de administración | Token de Firebase de una persona con rol admin |
 | `POST /api/admin/rollback` | Pantalla de administración | Igual |
 | `GET /api/admin/runs` | Pantalla de administración | Igual |
+| `GET` y `POST /api/admin/script-links` | Pantalla de administración | Igual |
 
 ## Variables de entorno
 
@@ -86,6 +87,7 @@ Todo cuelga de `env/{DATA_NAMESPACE}`, para que staging y producción puedan com
 | `env/{ns}/scripts/{tabId}` | Un guion (`ScriptTabSchema`): pasos y objeciones. |
 | `env/{ns}/meta/current` | `{ version, publishedAt, trigger, clinicCount, checksum }` de la versión vigente. |
 | `env/{ns}/meta/watch` | `{ modifiedTime }`: fecha de modificación de la hoja ya procesada. |
+| `env/{ns}/meta/scriptLinks` | `{ links }`: pestaña elegida en Administración por clínica y servicio (ADR 0007). |
 | `env/{ns}/meta/lock` | `{ owner, expiresAt }`. Cerrojo de la sincronización; caduca solo a los 2 minutos. |
 | `env/{ns}/syncRuns/{autoId}` | Una ejecución (`SyncRunSchema`): estado, disparador, duración, incidencias. |
 | `env/{ns}/snapshots/{version}` | Copia de cada versión, con `clinics` y `scripts` como texto JSON. |

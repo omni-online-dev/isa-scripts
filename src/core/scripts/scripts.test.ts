@@ -69,6 +69,11 @@ describe("selectScript", () => {
     expect(selection.objections).toHaveLength(1);
   });
 
+  it("no presta las objeciones de implantes a otro tratamiento", () => {
+    expect(selectScript(norte, "apnea", "confirmacion", tabs).objections).toEqual([]);
+    expect(selectScript(norte, null, "confirmacion", tabs).objections).toEqual([]);
+  });
+
   it("avisa si la pestaña enlazada no existe", () => {
     const selection = selectScript(norte, "ortodoncia", "primera", [tab("t.demoimpl")]);
     expect(selection.tab).toBeNull();
