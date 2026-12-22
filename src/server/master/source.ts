@@ -24,7 +24,7 @@ export interface MasterSource {
   read(): Promise<SourceData>;
   /**
    * Última modificación de la Master o del documento de guiones (ISO), o null si no
-   * se puede saber. Permite comprobar cada minuto si hay cambios sin leerlos.
+   * se puede saber. Permite comprobar a menudo si hay cambios sin leerlos.
    */
   modifiedTime(): Promise<string | null>;
 }

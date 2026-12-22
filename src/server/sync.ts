@@ -272,7 +272,7 @@ export function runSync({
 
 /**
  * Guarda la pestaña elegida en Administración y publica. Devuelve false si queda guardada
- * pero sin publicar; entonces se publica en la siguiente comprobación de cada minuto.
+ * pero sin publicar; entonces se publica en la siguiente comprobación periódica.
  */
 export async function publishScriptLink(
   { source, store }: Pick<RunSyncOptions, "source" | "store">,

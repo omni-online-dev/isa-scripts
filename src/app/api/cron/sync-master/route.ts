@@ -12,7 +12,7 @@ const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 /**
- * Comprobación de cada minuto (Cloud Scheduler). Si la Master ha cambiado y lleva un
+ * Comprobación periódica (Cloud Scheduler, cada 15 minutos). Si la Master ha cambiado y lleva un
  * minuto sin ediciones, la sincroniza; si no, responde al momento sin leerla.
  */
 export async function GET(request: Request) {

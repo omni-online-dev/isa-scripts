@@ -1,6 +1,6 @@
 # ADR 0003 · Sin scripts en la Master
 
-**Estado:** aplicado (06/10/2026). Sustituye al paquete WP-09 del roadmap.
+**Estado:** aplicado (06/10/2026). Sustituye al paquete WP-09 del roadmap. El 22/12/2026 la frecuencia pasó de cada minuto a **cada 15 minutos** para gastar menos cuota de Google Cloud, compartida con otros proyectos: los cambios tardan hasta unos 16 minutos, salvo que se pulse «Sincronizar ahora».
 
 ## Contexto
 

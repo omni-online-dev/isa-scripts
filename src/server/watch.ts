@@ -22,7 +22,7 @@ export interface WatchOptions {
 }
 
 /**
- * Comprobación de cada minuto. Mira la fecha de modificación de la hoja (una consulta
+ * Comprobación periódica. Mira la fecha de modificación de la hoja (una consulta
  * ligera a Drive) y solo sincroniza cuando ha cambiado y lleva `quietMs` sin ediciones.
  *
  * Sustituye al disparador dentro de la hoja: la Master no admite scripts.

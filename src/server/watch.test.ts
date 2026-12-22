@@ -67,7 +67,7 @@ describe("checkForChanges", () => {
     expect(await checkForChanges({ source, store, now: at("2026-10-06T10:03:00.000Z") })).toMatchObject({ status: "published" });
   });
 
-  it("no repite cada minuto una publicación bloqueada", async () => {
+  it("no repite en cada pasada una publicación bloqueada", async () => {
     const store = new MemoryClinicStore();
     const { source, state } = fakeSource("2026-10-06T10:00:00.000Z");
     state.input = editInfo(1, "Script", "");
