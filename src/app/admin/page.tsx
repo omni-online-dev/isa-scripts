@@ -5,8 +5,10 @@ import { ArrowLeft, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { InvitesSection } from "@/components/admin/Invites";
 import { RequireAuth, TopBar } from "@/components/AppShell";
 import type { SyncIssue, SyncRun } from "@/core/schema";
+import { useApi } from "@/lib/adminApi";
 import { useAuth, type Role } from "@/lib/auth";
 import { firebaseEnabled, getDb } from "@/lib/firebase";
 import { formatDateTime } from "@/lib/text";
@@ -78,24 +80,10 @@ function Issues({ issues }: { issues: SyncIssue[] }) {
 }
 
 function SyncSection() {
-  const { getToken } = useAuth();
+  const call = useApi();
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const call = useCallback(
-    async (path: string, init?: RequestInit) => {
-      const token = await getToken();
-      const response = await fetch(path, {
-        ...init,
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error ?? "La operación no se pudo completar.");
-      return body;
-    },
-    [getToken],
-  );
 
   const load = useCallback(async () => {
     try {
@@ -294,7 +282,7 @@ function UsersSection() {
             onChange={(event) => setRole(event.target.value as Role)}
             className="mt-1 block h-10 rounded-lg border border-line bg-white px-3 text-sm font-normal shadow-sm outline-none focus:border-omni"
           >
-            <option value="agent">Agente</option>
+            <option value="agent">Operador</option>
             <option value="admin">Administración</option>
           </select>
         </label>
@@ -309,7 +297,7 @@ function UsersSection() {
           <li key={user.email} className="flex items-center gap-3 py-2.5 text-sm">
             <span className="font-medium text-slate-900">{user.email}</span>
             <Badge className={user.role === "admin" ? "bg-cyan-50 text-cyan-700" : "bg-slate-100 text-slate-600"}>
-              {user.role === "admin" ? "Administración" : "Agente"}
+              {user.role === "admin" ? "Administración" : "Operador"}
             </Badge>
             {user.email !== self && (
               <button
@@ -342,6 +330,7 @@ export default function AdminPage() {
             <h1 className="mt-2 text-2xl font-bold text-slate-900">Administración</h1>
           </div>
           <SyncSection />
+          <InvitesSection />
           <UsersSection />
         </main>
       </div>
