@@ -15,7 +15,7 @@ Administración («Sincronizar ahora») ──► POST /api/admin/sync ──►
 ```
 
 1. **Comprobación ligera.** Cada minuto se pregunta a Drive la fecha de modificación de la hoja y del documento (`modifiedTime`). Es solo un metadato: no se lee el contenido.
-2. **Sin cambios, no pasa nada.** Si la fecha es la misma que la última procesada (`meta/watch`), la ruta responde al momento y no registra ninguna ejecución.
+2. **Sin cambios, no pasa nada.** Si la fecha y la versión desplegada de la app son las mismas que las últimas procesadas (`meta/watch`), la ruta responde al momento y no registra ninguna ejecución. Tras cada despliegue se vuelve a leer una vez.
 3. **Minuto de calma.** Si la hoja cambió hace menos de 60 segundos, se espera a la siguiente pasada. Evita publicar una ficha a medio escribir.
 4. **Sincronización.** Se leen «Copia de Información clínicas», «Copia de Horarios», la columna de servicios de «Activos» y el documento de guiones, con la lista blanca aplicada en origen a la hoja, se interpreta y valida, y se publica solo lo que ha cambiado, en un lote atómico y con versión nueva.
 5. **Guardas.** Si falta una columna obligatoria o una pestaña, si no se lee ningún guion, o si desaparecería más de la mitad de las clínicas, no se publica y la app sigue con la última versión válida.

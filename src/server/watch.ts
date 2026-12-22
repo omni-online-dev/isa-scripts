@@ -17,6 +17,8 @@ export interface WatchOptions {
   store: ClinicStore;
   now?: () => Date;
   quietMs?: number;
+  /** Versión desplegada de la app. En Cloud Run, `K_REVISION` cambia en cada despliegue. */
+  release?: string;
 }
 
 /**
@@ -30,11 +32,16 @@ export async function checkForChanges({
   store,
   now = () => new Date(),
   quietMs = QUIET_MS,
+  release = process.env.K_REVISION ?? "",
 }: WatchOptions): Promise<WatchResult> {
   const modifiedTime = await source.modifiedTime();
 
+  // Lo procesado es esta hoja leída con esta versión de la app: un despliegue puede cambiar
+  // cómo se interpreta, así que obliga a releer aunque nadie haya editado.
+  const mark = release ? `${modifiedTime}@${release}` : modifiedTime;
+
   if (modifiedTime !== null) {
-    if (modifiedTime === (await store.getWatermark())) return { status: "idle" };
+    if (mark === (await store.getWatermark())) return { status: "idle" };
     if (now().getTime() - new Date(modifiedTime).getTime() < quietMs) return { status: "waiting" };
   }
 
@@ -43,6 +50,6 @@ export async function checkForChanges({
 
   // Un fallo técnico se reintenta en la siguiente pasada. Lo demás (publicada, sin
   // cambios, bloqueada) ya está procesado: no se repite hasta que la hoja vuelva a cambiar.
-  if (modifiedTime !== null && run.status !== "failed") await store.setWatermark(modifiedTime);
+  if (modifiedTime !== null && run.status !== "failed") await store.setWatermark(mark!);
   return run;
 }

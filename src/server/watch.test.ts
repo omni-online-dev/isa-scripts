@@ -81,6 +81,17 @@ describe("checkForChanges", () => {
     expect(await checkForChanges({ source, store, now: at("2026-10-06T10:07:00.000Z") })).toMatchObject({ status: "published" });
   });
 
+  it("vuelve a leer tras un despliegue aunque la hoja no haya cambiado", async () => {
+    const store = new MemoryClinicStore();
+    const { source, state } = fakeSource("2026-10-06T10:00:00.000Z");
+    const check = (release: string) => checkForChanges({ source, store, release, now: at("2026-10-06T10:02:00.000Z") });
+
+    await check("v1");
+    expect(await check("v1")).toEqual({ status: "idle" });
+    expect(await check("v2")).toMatchObject({ status: "unchanged" });
+    expect(state.reads).toBe(2);
+  });
+
   it("sin fecha de modificación sincroniza siempre", async () => {
     const store = new MemoryClinicStore();
     const { source, state } = fakeSource(null);
