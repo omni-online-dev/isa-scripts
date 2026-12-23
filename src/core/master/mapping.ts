@@ -67,6 +67,9 @@ export const REQUIRED_INFO: InfoColumn[] = ["id", "name", "address", "script"];
 export const REQUIRED_SCHEDULE: ScheduleColumn[] = ["id", "treatment", "lunes"];
 export const REQUIRED_SERVICES: Array<keyof typeof SERVICE_COLUMNS> = ["clinic"];
 
+/** Servicios que ya no se atienden desde la app, aunque sigan en la Master. */
+export const RETIRED_TREATMENTS: readonly TreatmentKey[] = ["digestivo"];
+
 /** Raíces con las que se reconoce un tratamiento en un texto sin tildes. */
 export const TREATMENT_PATTERNS: Array<[TreatmentKey, RegExp]> = [
   ["implantes", /\bimpla[nm]t/],

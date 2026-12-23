@@ -45,7 +45,7 @@ describe("runSync", () => {
       startedAt: now.toISOString(),
     });
     expect(run.id).toBeTruthy();
-    expect(expected.length).toBeGreaterThan(3);
+    expect(expected.length).toBeGreaterThan(2);
 
     const current = await store.getCurrent();
     expect(current?.version).toBe(1);

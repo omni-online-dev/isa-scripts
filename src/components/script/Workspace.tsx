@@ -8,20 +8,26 @@ import { TREATMENT_LABELS, type Clinic, type ScriptTab, type TreatmentKey } from
 import {
   CALL_KINDS,
   CALL_KIND_LABELS,
+  EMPTY_NOTE,
+  asnefCheck,
   buildContext,
+  parseCriteria,
   scriptRefFor,
+  sectionsFor,
   selectScript,
   sourceUrl,
+  withoutCriteria,
   type CallKind,
+  type NoteForm,
 } from "@/core/scripts";
 import { TopBar } from "@/components/AppShell";
 import { mapsUrl, onlyGeneratesLeads, schedulesFor } from "@/lib/clinic";
 import type { Dataset } from "@/lib/dataset";
-import { fold, formatDateTime } from "@/lib/text";
+import { fold, formatDateTime, isoDay } from "@/lib/text";
 import { cn } from "@/lib/utils";
 import { CopyButton, Segmented, Tag } from "@/components/ui/bits";
 import { ClinicCard, ClinicList, SearchBox, TREATMENT_TONES, filterClinics, useFilter } from "./ClinicBrowser";
-import { InfoPanel } from "./InfoPanel";
+import { AsnefTag, InfoPanel } from "./InfoPanel";
 import { Speech, scriptToText } from "./Speech";
 
 const RECENTS_KEY = "omniscripts:recientes";
@@ -139,6 +145,8 @@ function ClinicView({
   const [siteIndex, setSiteIndex] = useState(0);
   const [patient, setPatient] = useState("");
   const [operator, setOperator] = useState(() => read(OPERATOR_KEY));
+  // La nota vive aquí para no perderla al cambiar de pestaña en el panel.
+  const [note, setNote] = useState<NoteForm>(EMPTY_NOTE);
   // Solo en pantallas estrechas, donde el guion y los datos no caben a la vez.
   const [view, setView] = useState<View>("guion");
 
@@ -149,14 +157,26 @@ function ClinicView({
   const context = buildContext(clinic, treatment, location, { patient, operator, duration });
   const assigned = scriptRefFor(clinic, treatment);
   const source = selection.tab ? sourceUrl(selection.tab, clinics, scripts) : null;
+  const financing = sectionsFor(clinic.financing, treatment);
+  const { steps, extra } = withoutCriteria(selection.tab?.steps ?? []);
   const scriptTitle = selection.tab ? selection.tab.title : CALL_KIND_LABELS[kind];
+
+  const changeTreatment = (key: TreatmentKey) => {
+    setTreatment(key);
+    // Cada tratamiento tiene sus criterios: se conservan la fecha y la hora, no la cualificación.
+    if (key !== treatment) setNote(({ mode, date, time, reason }) => ({ ...EMPTY_NOTE, mode, date, time, reason }));
+  };
+  const changeKind = (value: CallKind) => {
+    setKind(value);
+    setNote((current) => ({ ...current, mode: value === "reprogramacion" ? "reprogramar" : "nueva" }));
+  };
 
   return (
     <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
       <header className="border-b border-line bg-white px-4 py-3 lg:px-6">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="text-xl font-bold tracking-tight text-slate-900">{clinic.name}</h1>
-          <Treatments clinic={clinic} value={treatment} onChange={setTreatment} />
+          <Treatments clinic={clinic} value={treatment} onChange={changeTreatment} />
           <span className="ml-auto hidden sm:block">{status}</span>
         </div>
 
@@ -196,6 +216,7 @@ function ClinicView({
             <p>La Master no indica la dirección.</p>
           )}
           <ScriptBadge label={assigned?.label ?? null} />
+          <AsnefTag check={asnefCheck(financing)} />
         </div>
       </header>
 
@@ -203,7 +224,7 @@ function ClinicView({
         <select
           aria-label="Tipo de llamada"
           value={kind}
-          onChange={(event) => setKind(event.target.value as CallKind)}
+          onChange={(event) => changeKind(event.target.value as CallKind)}
           className="h-9 w-full rounded-lg border border-line bg-white px-2.5 text-sm font-semibold text-slate-900 md:hidden"
         >
           {CALL_KINDS.map((value) => (
@@ -216,7 +237,7 @@ function ClinicView({
           <Segmented
             label="Tipo de llamada"
             value={kind}
-            onChange={setKind}
+            onChange={changeKind}
             options={CALL_KINDS.map((value) => ({ value, label: CALL_KIND_LABELS[value] }))}
           />
         </div>
@@ -247,7 +268,7 @@ function ClinicView({
             {selection.notice && <Alert>{selection.notice}</Alert>}
             {selection.tab ? (
               <article className="card overflow-hidden">
-                <Speech key={`${selection.tab.id}:${treatment}`} tab={selection.tab} context={context} treatment={treatment} />
+                <Speech key={`${selection.tab.id}:${treatment}`} steps={steps} context={context} treatment={treatment} />
                 <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-slate-50/60 px-4 py-2 sm:px-6">
                   {source ? (
                     <a
@@ -264,7 +285,7 @@ function ClinicView({
                   )}
                   <CopyButton
                     label="Copiar guion"
-                    text={scriptToText(`${clinic.name} · ${scriptTitle}`, selection.tab.steps, context, treatment)}
+                    text={scriptToText(`${clinic.name} · ${scriptTitle}`, steps, context, treatment)}
                   />
                 </footer>
               </article>
@@ -285,7 +306,23 @@ function ClinicView({
             view !== "datos" && "hidden",
           )}
         >
-          <InfoPanel clinic={clinic} treatment={treatment} site={location?.name ?? null} selection={selection} context={context} />
+          <InfoPanel
+            clinic={clinic}
+            treatment={treatment}
+            site={location?.name ?? null}
+            selection={selection}
+            context={context}
+            scriptCriteria={extra}
+            note={note}
+            onNote={setNote}
+            noteContext={{
+              criteria: parseCriteria(financing),
+              aid: clinic.aid,
+              treatment,
+              site: clinic.locations.length > 1 ? (location?.name ?? null) : null,
+              today: isoDay(new Date()),
+            }}
+          />
         </aside>
       </div>
     </div>
