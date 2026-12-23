@@ -20,6 +20,7 @@ import {
   REQUIRED_INFO,
   REQUIRED_SCHEDULE,
   REQUIRED_SERVICES,
+  RETIRED_TREATMENTS,
   SCHEDULE_COLUMNS,
   SERVICE_COLUMNS,
   SHEET_NAMES,
@@ -282,6 +283,7 @@ export function parseMaster(
     if (!id || !name) return report("error", "missing_id", "La fila necesita ID y nombre de clínica: no se publica.");
     if (seen.has(id)) return report("error", "duplicate_clinic", `El ID «${id}» está repetido: solo se publica la primera fila.`);
     seen.add(id);
+    const issuesBefore = issues.length;
 
     const locations = parseLocations(get("address"));
     if (!locations.length) report("warning", "missing_address", "No tiene dirección.");
@@ -312,6 +314,14 @@ export function parseMaster(
     const contracted = active?.get(id);
     if (active && !contracted) report("warning", "not_in_services", "No está en «Activos»: sus servicios salen de las pestañas «Copia de…».");
 
+    const offered = TREATMENT_KEYS.filter((key) => (contracted ?? named).has(key));
+    const treatments = offered.filter((key) => !RETIRED_TREATMENTS.includes(key));
+    if (offered.length && !treatments.length) {
+      // Solo tiene servicios retirados: ni se publica ni se avisa de lo que le falte.
+      issues.length = issuesBefore;
+      return;
+    }
+
     const candidate: Clinic = {
       id,
       name,
@@ -331,7 +341,7 @@ export function parseMaster(
       mbInfo: orNull(get("mbInfo")),
       notes,
       platform: parsePlatform([notes, ...agenda.map((s) => s.notes)].filter(Boolean).join("\n")),
-      treatments: TREATMENT_KEYS.filter((key) => (contracted ?? named).has(key)),
+      treatments,
       schedules: agenda,
       source: { row },
     };

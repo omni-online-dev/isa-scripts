@@ -63,6 +63,10 @@ const ONLY_TREATMENT = /^(implantes|ortodoncia|carillas|blanqueamiento|estetica|
 /** «Si…», «B- Si…», «(Si…»: abre un camino alternativo. «Sí, …» es algo que se dice. */
 const CONDITION = /^(?:[A-Z]\s*-\s*)?\(?\s*(?:Si|SI) (?!í)/;
 
+/** «Si tu situación cambia, nos avisas…»: se le habla al paciente, no es un camino. */
+const SPOKEN_IF = /\b(tu|tus|te)\b/i;
+const isCondition = (text: string) => CONDITION.test(text) && !SPOKEN_IF.test(text);
+
 function stepTitle(text: string): string {
   if (/^cualifica$/i.test(text)) return "Quién cualifica";
   return (
@@ -91,7 +95,7 @@ function classify(text: string): ScriptBlock | null {
   if (only) return { kind: "treatment", text: text.replace(/:$/, ""), treatments: [only[1] as TreatmentKey] };
 
   const bare = text.replace(/^[→\->\s]+/, "");
-  if (CONDITION.test(bare) && bare.length < 140) return { kind: "condition", text: bare.replace(/[:\s]+$/, "") };
+  if (isCondition(bare) && bare.length < 140) return { kind: "condition", text: bare.replace(/[:\s]+$/, "") };
   // «si ya lo ha explicado, no insistir»: instrucción para el operador.
   if (/^si /.test(bare)) return { kind: "note", text: bare };
   if (/^[→]/.test(text) || /^\(.*\)\.?$/.test(text) || /^(nota|importante|criterios)\b/.test(folded)) {

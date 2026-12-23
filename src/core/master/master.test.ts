@@ -9,10 +9,14 @@ const byId = (id: string) => clinics.find((c) => c.id === id)!;
 describe("parseMaster", () => {
   it("une la información y los horarios por ID", () => {
     expect(blocked).toBe(false);
-    expect(clinics.map((c) => c.id)).toEqual(["demo-norte", "demo-sur", "demo-este", "demo-oeste"]);
+    expect(clinics.map((c) => c.id)).toEqual(["demo-norte", "demo-sur", "demo-oeste"]);
     expect(byId("demo-norte").schedules).toHaveLength(2);
     expect(byId("demo-norte").treatments).toEqual(["implantes", "ortodoncia"]);
-    expect(byId("demo-este").treatments).toEqual(["digestivo"]);
+  });
+
+  it("no publica una clínica que solo tiene servicios retirados, ni avisa de ella", () => {
+    expect(byId("demo-este")).toBeUndefined();
+    expect(issues.map((i) => i.clinic)).not.toContain("Clínica Este Digestivo");
   });
 
   it("reparte los guiones por tratamiento con su pestaña", () => {
@@ -27,7 +31,9 @@ describe("parseMaster", () => {
   });
 
   it("avisa de la clínica sin guion sin bloquear", () => {
-    expect(issues).toContainEqual(expect.objectContaining({ code: "missing_script", clinic: "Clínica Este Digestivo" }));
+    const result = parseMaster({ ...demoMaster, info: { values: demoMaster.info.values.map((row, i) => (i === 2 ? row.map((c, j) => (j === 4 || j === 5 ? "" : c)) : row)) } });
+    expect(result.blocked).toBe(false);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "missing_script", clinic: "Dental Sur" }));
   });
 
   it("bloquea si falta una columna obligatoria", () => {

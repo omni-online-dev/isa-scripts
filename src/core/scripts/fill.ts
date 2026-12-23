@@ -4,6 +4,7 @@
  */
 import type { Clinic, Location, TextSection, TreatmentKey } from "../schema";
 import { TREATMENT_LABELS } from "../schema/treatment";
+import { splitPromotion } from "./criteria";
 
 export type Segment =
   | { type: "text"; text: string }
@@ -45,13 +46,17 @@ export function stripPostalCode(address: string): string {
     .replace(/^[\s,]+|[\s,.]+$/g, "");
 }
 
-/** La ciudad es lo que sigue al código postal; si no lo hay, la penúltima parte sin números. */
+/** Todo lo que sigue al código postal («Moncada, Valencia»); si no lo hay, las dos últimas partes sin números. */
 export function cityOf(location: Location | null | undefined): string | null {
   if (!location) return null;
-  const afterPostalCode = location.address.match(/\b\d{5}\b\s*,?\s*([^,.]+)/)?.[1]?.trim();
+  const afterPostalCode = location.address
+    .match(/\b\d{5}\b[\s,.]*(.+)$/)?.[1]
+    // «(Planta baja)» ayuda a llegar, pero no es parte de la ciudad.
+    ?.replace(/\s*\((?:planta|local|bajo)[^)]*\)/gi, "")
+    .replace(/[\s,.]+$/, "");
   if (afterPostalCode) return afterPostalCode;
   const parts = location.address.split(/[,.]/).map((p) => p.trim()).filter((p) => p && !/\d/.test(p));
-  return (parts.length > 1 ? parts.at(-2) : parts.at(-1)) ?? null;
+  return parts.slice(-2).join(", ") || null;
 }
 
 /** Documentos que admite la clínica según sus criterios: «DNI, NIE o Pasaporte». */
@@ -75,7 +80,7 @@ export function buildContext(
     city: cityOf(location),
     reference: location?.reference ?? null,
     valuePoints: joined(sectionsFor(clinic.valuePoints, treatment), " "),
-    promo: joined(sectionsFor(clinic.promotion, treatment), "; "),
+    promo: joined(splitPromotion(sectionsFor(clinic.promotion, treatment)).offer, "; "),
     docs: acceptedDocs(sectionsFor(clinic.financing, treatment)),
     treatment: treatment ? TREATMENT_LABELS[treatment].toLowerCase() : null,
     duration: call.duration ?? null,

@@ -2,7 +2,7 @@
 
 import { Check, ChevronRight, CornerDownRight, MessageCircle } from "lucide-react";
 import { useState } from "react";
-import type { ScriptBlock, ScriptStep, ScriptTab, TreatmentKey } from "@/core/schema";
+import type { ScriptBlock, ScriptStep, TreatmentKey } from "@/core/schema";
 import { fillLine, plainText, type FillContext } from "@/core/scripts";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/ui/bits";
@@ -191,7 +191,7 @@ function Step({
 }
 
 /** El estado de «hecho» se reinicia al cambiar de clínica o de guion (ver `key` en quien lo usa). */
-export function Speech({ tab, context, treatment }: { tab: ScriptTab; context: FillContext; treatment: TreatmentKey | null }) {
+export function Speech({ steps, context, treatment }: { steps: ScriptStep[]; context: FillContext; treatment: TreatmentKey | null }) {
   const [done, setDone] = useState<ReadonlySet<number>>(new Set());
   const toggle = (i: number) =>
     setDone((current) => {
@@ -202,7 +202,7 @@ export function Speech({ tab, context, treatment }: { tab: ScriptTab; context: F
 
   return (
     <ol className="divide-y divide-line">
-      {tab.steps.map((step, i) => (
+      {steps.map((step, i) => (
         <Step
           key={i}
           step={step}

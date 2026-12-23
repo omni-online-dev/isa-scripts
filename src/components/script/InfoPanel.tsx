@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ChevronDown, ExternalLink, ShieldAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
   TREATMENT_LABELS,
@@ -11,16 +11,27 @@ import {
   type TextSection,
   type TreatmentKey,
 } from "@/core/schema";
-import { sectionsFor, type FillContext, type Selection } from "@/core/scripts";
+import {
+  asnefCheck,
+  sectionsFor,
+  splitPromotion,
+  type AsnefCheck,
+  type FillContext,
+  type NoteContext,
+  type NoteForm,
+  type Selection,
+} from "@/core/scripts";
 import { datedLine, schedulesFor, startOfDay, weekdayOf, yesNo } from "@/lib/clinic";
 import { cn } from "@/lib/utils";
 import { CopyButton, MasterText, Tag } from "@/components/ui/bits";
+import { NotePanel } from "./NotePanel";
 import { Line } from "./Speech";
 
-const PANEL_TABS = ["clave", "agenda", "objeciones", "notas"] as const;
+const PANEL_TABS = ["clave", "cita", "agenda", "objeciones", "notas"] as const;
 type PanelTab = (typeof PANEL_TABS)[number];
 const PANEL_LABELS: Record<PanelTab, string> = {
   clave: "Clave",
+  cita: "Cita",
   agenda: "Agenda",
   objeciones: "Objeciones",
   notas: "Notas",
@@ -56,13 +67,27 @@ function SectionList({ sections }: { sections: TextSection[] }) {
 }
 
 /** Primero lo del tratamiento elegido; lo demás queda plegado, nunca se oculta del todo. */
-function ByTreatment({ title, sections, treatment }: { title: string; sections: TextSection[]; treatment: TreatmentKey | null }) {
+function ByTreatment({
+  title,
+  sections,
+  treatment,
+  lead,
+  children,
+}: {
+  title: string;
+  sections: TextSection[];
+  treatment: TreatmentKey | null;
+  lead?: ReactNode;
+  children?: ReactNode;
+}) {
   const own = sectionsFor(sections, treatment);
   const others = sections.filter((s) => !own.includes(s));
   const text = own.flatMap((s) => s.lines).join("\n");
   return (
     <Card title={title} action={text && <CopyButton text={text} name={`Copiar ${title.toLowerCase()}`} />}>
+      {lead}
       {own.length ? <SectionList sections={own} /> : <Empty />}
+      {children}
       {others.length > 0 && (
         <details className="mt-3 border-t border-line pt-2">
           <summary className="cursor-pointer text-xs font-medium text-slate-500">Otros tratamientos</summary>
@@ -72,6 +97,21 @@ function ByTreatment({ title, sections, treatment }: { title: string; sections: 
         </details>
       )}
     </Card>
+  );
+}
+
+/** Se ve de un vistazo si en esta clínica hay que preguntar por ASNEF. */
+export function AsnefTag({ check }: { check: AsnefCheck }) {
+  if (check.required === null) return null;
+  return check.required ? (
+    <span className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-3 text-sm font-semibold text-amber-900">
+      <ShieldAlert aria-hidden className="size-4 shrink-0" />
+      Consultar ASNEF{check.scope && `: ${check.scope}`}
+    </span>
+  ) : (
+    <span className="inline-flex min-h-8 items-center rounded-lg border border-line bg-slate-50 px-3 text-sm font-medium text-slate-600">
+      No consultar ASNEF
+    </span>
   );
 }
 
@@ -159,13 +199,19 @@ interface Props {
   site: string | null;
   selection: Selection;
   context: FillContext;
+  /** Criterios que solo aparecen en el guion, no en la Master. */
+  scriptCriteria: string[];
+  note: NoteForm;
+  onNote: (note: NoteForm) => void;
+  noteContext: NoteContext;
 }
 
 /** Todo lo que el operador consulta sin salir del guion. */
-export function InfoPanel({ clinic, treatment, site, selection, context }: Props) {
+export function InfoPanel({ clinic, treatment, site, selection, context, scriptCriteria, note, onNote, noteContext }: Props) {
   const [tab, setTab] = useState<PanelTab>("clave");
   const today = new Date();
   const schedules = schedulesFor(clinic, treatment, site);
+  const { offer, operational } = splitPromotion(clinic.promotion);
   const longTerm = sectionsFor(clinic.longTerm, treatment).flatMap((s) => s.lines);
 
   return (
@@ -180,7 +226,7 @@ export function InfoPanel({ clinic, treatment, site, selection, context }: Props
             aria-selected={tab === value}
             onClick={() => setTab(value)}
             className={cn(
-              "h-9 min-w-0 flex-1 rounded-lg text-sm font-medium transition-colors",
+              "h-9 min-w-0 flex-auto rounded-lg px-1 text-sm font-medium transition-colors",
               tab === value ? "bg-cyan-50 text-cyan-800" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900",
             )}
           >
@@ -193,12 +239,31 @@ export function InfoPanel({ clinic, treatment, site, selection, context }: Props
         {tab === "clave" && (
           <>
             <ByTreatment title="Puntos de valor" sections={clinic.valuePoints} treatment={treatment} />
-            <ByTreatment title="Promoción" sections={clinic.promotion} treatment={treatment} />
-            <ByTreatment title="Criterios de financiación" sections={clinic.financing} treatment={treatment} />
+            <ByTreatment title="Promoción" sections={offer} treatment={treatment} />
+            {operational.length > 0 && <ByTreatment title="Notas operativas" sections={operational} treatment={treatment} />}
+            <ByTreatment
+              title="Criterios de financiación"
+              sections={clinic.financing}
+              treatment={treatment}
+              lead={
+                <div className="mb-2 empty:hidden">
+                  <AsnefTag check={asnefCheck(sectionsFor(clinic.financing, treatment))} />
+                </div>
+              }
+            >
+              {scriptCriteria.length > 0 && (
+                <div className="mt-3">
+                  <p className="mb-0.5 text-xs font-semibold text-omni">Además, según el guion</p>
+                  <MasterText text={scriptCriteria.join("\n")} />
+                </div>
+              )}
+            </ByTreatment>
             <Plain title="Ayudas" value={clinic.aid} />
             <Plain title="Seguros" value={clinic.insurance} />
           </>
         )}
+
+        {tab === "cita" && <NotePanel form={note} onChange={onNote} context={noteContext} />}
 
         {tab === "agenda" && (
           <>
