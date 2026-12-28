@@ -27,12 +27,11 @@ import { CopyButton, MasterText, Tag } from "@/components/ui/bits";
 import { NotePanel } from "./NotePanel";
 import { Line } from "./Speech";
 
-const PANEL_TABS = ["clave", "cita", "agenda", "objeciones", "notas"] as const;
+const PANEL_TABS = ["info", "cita", "objeciones", "notas"] as const;
 type PanelTab = (typeof PANEL_TABS)[number];
 const PANEL_LABELS: Record<PanelTab, string> = {
-  clave: "Clave",
+  info: "Info",
   cita: "Cita",
-  agenda: "Agenda",
   objeciones: "Objeciones",
   notas: "Notas",
 };
@@ -46,6 +45,19 @@ function Card({ title, action, children }: { title: string; action?: ReactNode; 
       </div>
       <div className="text-sm leading-relaxed text-slate-800">{children}</div>
     </section>
+  );
+}
+
+/** Un apartado dentro de una tarjeta que reúne varios. */
+function Block({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="py-2.5 first:pt-0 last:pb-0">
+      <div className="mb-0.5 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold text-slate-500">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -73,18 +85,20 @@ function ByTreatment({
   treatment,
   lead,
   children,
+  as: Wrapper = Card,
 }: {
   title: string;
   sections: TextSection[];
   treatment: TreatmentKey | null;
   lead?: ReactNode;
   children?: ReactNode;
+  as?: typeof Card | typeof Block;
 }) {
   const own = sectionsFor(sections, treatment);
   const others = sections.filter((s) => !own.includes(s));
   const text = own.flatMap((s) => s.lines).join("\n");
   return (
-    <Card title={title} action={text && <CopyButton text={text} name={`Copiar ${title.toLowerCase()}`} />}>
+    <Wrapper title={title} action={text && <CopyButton text={text} name={`Copiar ${title.toLowerCase()}`} />}>
       {lead}
       {own.length ? <SectionList sections={own} /> : <Empty />}
       {children}
@@ -96,7 +110,7 @@ function ByTreatment({
           </div>
         </details>
       )}
-    </Card>
+    </Wrapper>
   );
 }
 
@@ -115,8 +129,8 @@ export function AsnefTag({ check }: { check: AsnefCheck }) {
   );
 }
 
-function Plain({ title, value }: { title: string; value: string | null }) {
-  return <Card title={title}>{value ? <MasterText text={value} /> : <Empty />}</Card>;
+function Plain({ title, value, as: Wrapper = Card }: { title: string; value: string | null; as?: typeof Card | typeof Block }) {
+  return <Wrapper title={title}>{value ? <MasterText text={value} /> : <Empty />}</Wrapper>;
 }
 
 function Answer({ label, value }: { label: string; value: string | null }) {
@@ -141,14 +155,15 @@ function ScheduleCard({ schedule, today, showSite }: { schedule: Schedule; today
   const upcoming = dated.filter((d) => !d.date || d.date >= startOfDay(today));
   const past = dated.length - upcoming.length;
   const weekly = WEEKDAYS.some((day) => schedule.days[day]);
-  const title = [showSite ? schedule.site : null, schedule.label].filter(Boolean).join(" · ") || "Horario";
+  const title = ["Horario", showSite ? schedule.site : null, schedule.label].filter(Boolean).join(" · ");
 
   return (
     <Card title={title} action={schedule.duration && <Tag>{schedule.duration}</Tag>}>
       {weekly && (
         <table className="w-full tabular-nums">
           <tbody>
-            {WEEKDAYS.map((day) => (
+            {/* Solo los días con horario; hoy se ve siempre, aunque no lo tenga. */}
+            {WEEKDAYS.filter((day) => schedule.days[day] || day === current).map((day) => (
               <tr key={day} className={cn("align-top", day === current && "bg-cyan-50 font-medium text-cyan-950")}>
                 <th scope="row" className="w-24 rounded-l-lg py-1 pl-2 text-left font-medium">
                   {WEEKDAY_LABELS[day]}
@@ -208,7 +223,7 @@ interface Props {
 
 /** Todo lo que el operador consulta sin salir del guion. */
 export function InfoPanel({ clinic, treatment, site, selection, context, scriptCriteria, note, onNote, noteContext }: Props) {
-  const [tab, setTab] = useState<PanelTab>("clave");
+  const [tab, setTab] = useState<PanelTab>("info");
   const today = new Date();
   const schedules = schedulesFor(clinic, treatment, site);
   const { offer, operational } = splitPromotion(clinic.promotion);
@@ -235,38 +250,46 @@ export function InfoPanel({ clinic, treatment, site, selection, context, scriptC
         ))}
       </div>
 
-      <div role="tabpanel" aria-label={PANEL_LABELS[tab]} className="space-y-3 p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-        {tab === "clave" && (
+      <div role="tabpanel" aria-label={PANEL_LABELS[tab]} className="relative space-y-3 p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+        {tab === "info" && (
           <>
-            <ByTreatment title="Puntos de valor" sections={clinic.valuePoints} treatment={treatment} />
-            <ByTreatment title="Promoción" sections={offer} treatment={treatment} />
-            {operational.length > 0 && <ByTreatment title="Notas operativas" sections={operational} treatment={treatment} />}
-            <ByTreatment
-              title="Criterios de financiación"
-              sections={clinic.financing}
-              treatment={treatment}
-              lead={
-                <div className="mb-2 empty:hidden">
-                  <AsnefTag check={asnefCheck(sectionsFor(clinic.financing, treatment))} />
-                </div>
-              }
-            >
-              {scriptCriteria.length > 0 && (
-                <div className="mt-3">
-                  <p className="mb-0.5 text-xs font-semibold text-omni">Además, según el guion</p>
-                  <MasterText text={scriptCriteria.join("\n")} />
-                </div>
-              )}
-            </ByTreatment>
-            <Plain title="Ayudas" value={clinic.aid} />
-            <Plain title="Seguros" value={clinic.insurance} />
-          </>
-        )}
-
-        {tab === "cita" && <NotePanel form={note} onChange={onNote} context={noteContext} />}
-
-        {tab === "agenda" && (
-          <>
+            <Card title="Info rápida">
+              <div className="divide-y divide-line">
+                <ByTreatment as={Block} title="Promoción" sections={offer} treatment={treatment} />
+                <ByTreatment
+                  as={Block}
+                  title="Criterios de financiación"
+                  sections={clinic.financing}
+                  treatment={treatment}
+                  lead={
+                    <div className="mb-2 empty:hidden">
+                      <AsnefTag check={asnefCheck(sectionsFor(clinic.financing, treatment))} />
+                    </div>
+                  }
+                >
+                  {scriptCriteria.length > 0 && (
+                    <div className="mt-3">
+                      <p className="mb-0.5 text-xs font-semibold text-omni">Además, según el guion</p>
+                      <MasterText text={scriptCriteria.join("\n")} />
+                    </div>
+                  )}
+                </ByTreatment>
+                <Plain as={Block} title="Ayudas" value={clinic.aid} />
+                <Plain as={Block} title="Seguros" value={clinic.insurance} />
+                {operational.length > 0 && (
+                  <ByTreatment as={Block} title="Notas operativas" sections={operational} treatment={treatment} />
+                )}
+              </div>
+            </Card>
+            {schedules.length ? (
+              schedules.map((schedule, i) => (
+                <ScheduleCard key={i} schedule={schedule} today={today} showSite={clinic.locations.length > 1} />
+              ))
+            ) : (
+              <Card title="Horario">
+                <Empty />
+              </Card>
+            )}
             <Card title="Antes de agendar">
               <dl className="divide-y divide-line">
                 <Answer label="El mismo día" value={clinic.sameDay} />
@@ -288,17 +311,11 @@ export function InfoPanel({ clinic, treatment, site, selection, context, scriptC
                 </p>
               )}
             </Card>
-            {schedules.length ? (
-              schedules.map((schedule, i) => (
-                <ScheduleCard key={i} schedule={schedule} today={today} showSite={clinic.locations.length > 1} />
-              ))
-            ) : (
-              <Card title="Horario">
-                <Empty />
-              </Card>
-            )}
+            <ByTreatment title="Puntos de valor" sections={clinic.valuePoints} treatment={treatment} />
           </>
         )}
+
+        {tab === "cita" && <NotePanel form={note} onChange={onNote} context={noteContext} />}
 
         {tab === "objeciones" && (
           <>
