@@ -15,6 +15,6 @@ Todo se calcula en la interfaz con `src/core/scripts/criteria.ts` y `note.ts`: n
 
 ## Consecuencias
 
-- La lectura depende de cómo se escriban las celdas: «DNI: Nómina, Pensión…, + No ASNEF». El texto original sigue siempre a la vista en «Clave».
+- La lectura depende de cómo se escriban las celdas: «DNI: Nómina, Pensión…, + No ASNEF». El texto original sigue siempre a la vista en «Info».
 - Los requisitos («+ 1 año de antigüedad») no se comprueban solos: se muestran literales y el operador indica si se cumplen.
 - La nota no se guarda ni se envía: vive en la pantalla y se pierde al cambiar de clínica.
