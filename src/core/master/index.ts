@@ -48,7 +48,7 @@ export interface SheetData {
 export interface MasterInput {
   info: SheetData;
   schedules: SheetData;
-  /** «Activos». Sin ella, los tratamientos salen solo de las dos pestañas «Copia de…». */
+  /** «Activos». Sin ella, los tratamientos salen solo de «Información clínicas» y «Horarios». */
   services?: SheetData;
 }
 
@@ -160,7 +160,7 @@ function parseServices(
     const clinic = matchClinic(entry.clinic, clinics);
     if (!clinic) {
       if (!unmatched.has(entry.clinic)) {
-        report("service_without_clinic", "Está en «Activos» pero no en «Copia de Información clínicas»: no sale en la app.");
+        report("service_without_clinic", "Está en «Activos» pero no en «Información clínicas»: no sale en la app.");
       }
       unmatched.add(entry.clinic);
       return;
@@ -298,7 +298,7 @@ export function parseMaster(
 
     const agenda = byId.get(id)?.schedules ?? [];
     byId.delete(id);
-    if (!agenda.length) report("warning", "missing_schedule", "No tiene ninguna fila en «Copia de Horarios».");
+    if (!agenda.length) report("warning", "missing_schedule", "No tiene ninguna fila en «Horarios».");
 
     const valuePoints = splitSections(get("valuePoints"));
     const financing = splitSections(get("financing"));
@@ -310,9 +310,9 @@ export function parseMaster(
       [...agenda, ...scripts, ...valuePoints, ...financing, ...promotion, ...longTerm].flatMap((x) => x.treatments),
     );
     const notes = get("notes") || null;
-    // «Activos» manda. Una clínica que no salga ahí conserva lo que digan las «Copia de…».
+    // «Activos» manda. Una clínica que no salga ahí conserva lo que digan las otras dos.
     const contracted = active?.get(id);
-    if (active && !contracted) report("warning", "not_in_services", "No está en «Activos»: sus servicios salen de las pestañas «Copia de…».");
+    if (active && !contracted) report("warning", "not_in_services", "No está en «Activos»: sus servicios salen de «Información clínicas» y «Horarios».");
 
     const offered = TREATMENT_KEYS.filter((key) => (contracted ?? named).has(key));
     const treatments = offered.filter((key) => !RETIRED_TREATMENTS.includes(key));
@@ -353,7 +353,7 @@ export function parseMaster(
 
   for (const [id, entry] of byId) {
     issues.push(
-      issue("warning", "schedule_without_clinic", SHEET_NAMES.schedules, entry.row, entry.name, `El ID «${id}» no está en «Copia de Información clínicas»: su horario no se muestra.`),
+      issue("warning", "schedule_without_clinic", SHEET_NAMES.schedules, entry.row, entry.name, `El ID «${id}» no está en «Información clínicas»: su horario no se muestra.`),
     );
   }
 
@@ -361,5 +361,14 @@ export function parseMaster(
 }
 
 export { WEEKDAYS };
-export { SHEET_ALIASES, SHEET_NAMES, INFO_COLUMNS, SCHEDULE_COLUMNS, SERVICE_COLUMNS } from "./mapping";
+export {
+  SHEET_ALIASES,
+  SHEET_NAMES,
+  INFO_COLUMNS,
+  SCHEDULE_COLUMNS,
+  SERVICE_COLUMNS,
+  REQUIRED_INFO,
+  REQUIRED_SCHEDULE,
+  REQUIRED_SERVICES,
+} from "./mapping";
 export { fold } from "./text";

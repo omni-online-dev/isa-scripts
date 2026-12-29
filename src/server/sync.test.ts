@@ -121,14 +121,14 @@ describe("runSync", () => {
     const source: MasterSource = {
       modifiedTime: async () => null,
       read: async () => {
-        throw new MasterSheetNotFoundError("Copia de Horarios");
+        throw new MasterSheetNotFoundError("Horarios");
       },
     };
     const run = await runSync({ source, store, trigger: "schedule" });
 
     expect(run.status).toBe("blocked");
     expect(run.issues).toEqual([
-      expect.objectContaining({ code: "sheet_not_found", severity: "error", sheet: "Copia de Horarios" }),
+      expect.objectContaining({ code: "sheet_not_found", severity: "error", sheet: "Horarios" }),
     ]);
     expect((await store.getCurrent())?.version).toBe(1);
   });

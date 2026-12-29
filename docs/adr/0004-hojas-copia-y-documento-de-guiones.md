@@ -23,5 +23,5 @@ Las notas pueden incluir usuarios y contraseñas de agendas externas. La interfa
 
 - Las dos pestañas no tienen estado de campaña (pausa, presupuesto agotado, vacaciones), que estaba en `Activos`. La app ya no avisa de clínicas pausadas. Para recuperarlo hace falta una columna de estado.
 - Un enlace de guion que apunte a una pestaña inexistente no bloquea: queda como incidencia `script_tab_not_found` y la pantalla lo avisa.
-- Las pestañas se reconocen por su nombre. También se acepta «Información clínicas» sin el «Copia de»; «Horarios» a secas no, porque es la hoja antigua.
+- Las pestañas se reconocen por su nombre. **Actualizado el 29/12/2026:** Operaciones quita el prefijo «Copia de». Se aceptan los nombres con y sin prefijo, con preferencia por el nombre sin él. Como la hoja antigua también se llama «Horarios», la pestaña debe tener además las columnas obligatorias («ID», «Tratamiento», «Lunes»).
 - El proyecto necesita activadas las API de Sheets, Docs y Drive, y la cuenta de servicio del backend debe poder leer la Master y el documento.
