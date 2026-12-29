@@ -34,7 +34,7 @@ export const WEEKDAY_LABELS: Record<Weekday, string> = {
   viernes: "Viernes",
 };
 
-/** Una fila de «Copia de Horarios». */
+/** Una fila de «Horarios». */
 export const ScheduleSchema = z.object({
   site: OptionalText,
   /** Texto de la columna «Tratamiento», tal como está escrito. */
@@ -69,8 +69,8 @@ export const LinkSchema = z.object({ label: OptionalText, url: z.string().url() 
 export type Link = z.infer<typeof LinkSchema>;
 
 /**
- * Clínica publicada en Firestore (`clinics/{id}`). Une «Copia de Información clínicas»
- * y «Copia de Horarios» por la columna ID.
+ * Clínica publicada en Firestore (`clinics/{id}`). Une «Información clínicas»
+ * y «Horarios» por la columna ID.
  */
 export const ClinicSchema = z.object({
   id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/),
@@ -94,7 +94,7 @@ export const ClinicSchema = z.object({
   platform: z.object({ name: z.string().min(1), url: z.string().url().nullable() }).nullable(),
   treatments: z.array(TreatmentKeySchema),
   schedules: z.array(ScheduleSchema),
-  /** Fila en «Copia de Información clínicas». */
+  /** Fila en «Información clínicas». */
   source: z.object({ row: z.number().int().positive() }),
 });
 export type Clinic = z.infer<typeof ClinicSchema>;

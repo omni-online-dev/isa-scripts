@@ -5,16 +5,20 @@
 import type { TreatmentKey } from "../schema";
 
 export const SHEET_NAMES = {
-  info: "Copia de Información clínicas",
-  schedules: "Copia de Horarios",
+  info: "Información clínicas",
+  schedules: "Horarios",
   services: "Activos",
 } as const;
 
-/** Nombres con los que se acepta cada pestaña, por si un día se quita el «Copia de». */
+/**
+ * Nombres con los que se acepta cada pestaña, por orden de preferencia. El nombre no
+ * basta: la hoja antigua también se llama «Horarios», así que se exigen además las
+ * columnas obligatorias (`findTab`). El nombre sin «Copia de» va primero porque Google
+ * llama «Copia de …» a cualquier duplicado que alguien haga de la pestaña.
+ */
 export const SHEET_ALIASES: Record<keyof typeof SHEET_NAMES, string[]> = {
-  info: ["copia de informacion clinicas", "informacion clinicas"],
-  // «Horarios» a secas es la hoja antigua: no se acepta.
-  schedules: ["copia de horarios"],
+  info: ["informacion clinicas", "copia de informacion clinicas"],
+  schedules: ["horarios", "copia de horarios"],
   services: ["activos"],
 };
 

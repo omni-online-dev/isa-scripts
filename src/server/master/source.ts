@@ -3,6 +3,9 @@ import path from "path";
 import { google, type sheets_v4 } from "googleapis";
 import {
   INFO_COLUMNS,
+  REQUIRED_INFO,
+  REQUIRED_SCHEDULE,
+  REQUIRED_SERVICES,
   SCHEDULE_COLUMNS,
   SERVICE_COLUMNS,
   SHEET_ALIASES,
@@ -73,13 +76,33 @@ export function toSheetData(spreadsheet: sheets_v4.Schema$Spreadsheet, title: st
   };
 }
 
-/** Nombre real de la pestaña, sin depender de tildes ni mayúsculas. */
-export function findTab(titles: string[], key: keyof typeof SHEET_NAMES): string {
-  for (const alias of SHEET_ALIASES[key]) {
-    const found = titles.find((title) => fold(title) === alias);
-    if (found) return found;
-  }
-  throw new MasterSheetNotFoundError(SHEET_NAMES[key]);
+type TabKey = keyof typeof SHEET_NAMES;
+
+const hasAll = <K extends string>(header: string[], columns: Record<K, string>, required: K[]) => {
+  const { index } = resolveColumns(header, columns);
+  return required.every((column) => index[column] !== undefined);
+};
+
+const HAS_REQUIRED_COLUMNS: Record<TabKey, (header: string[]) => boolean> = {
+  info: (header) => hasAll(header, INFO_COLUMNS, REQUIRED_INFO),
+  schedules: (header) => hasAll(header, SCHEDULE_COLUMNS, REQUIRED_SCHEDULE),
+  services: (header) => hasAll(header, SERVICE_COLUMNS, REQUIRED_SERVICES),
+};
+
+/** Pestañas cuyo nombre encaja, por orden de preferencia y sin depender de tildes ni mayúsculas. */
+export function candidateTabs(titles: string[], key: TabKey): string[] {
+  return SHEET_ALIASES[key].flatMap((alias) => titles.filter((title) => fold(title) === alias));
+}
+
+/**
+ * Nombre real de la pestaña: la primera candidata con las columnas obligatorias. Si
+ * ninguna las tiene se devuelve la primera, y el parser bloquea diciendo qué columna falta.
+ */
+export function findTab(headers: ReadonlyMap<string, string[]>, key: TabKey): string {
+  const candidates = candidateTabs([...headers.keys()], key);
+  const found = candidates.find((title) => HAS_REQUIRED_COLUMNS[key](headers.get(title)!)) ?? candidates[0];
+  if (found === undefined) throw new MasterSheetNotFoundError(SHEET_NAMES[key]);
+  return found;
 }
 
 // Todo en solo lectura, con la cuenta de servicio del backend (sin claves).
@@ -116,9 +139,19 @@ export class GoogleMasterSource implements MasterSource {
 
     const meta = await sheets.spreadsheets.get({ spreadsheetId: this.spreadsheetId, fields: "sheets.properties.title" });
     const titles = (meta.data.sheets ?? []).flatMap((s) => s.properties?.title ?? []);
-    const info = findTab(titles, "info");
-    const schedules = findTab(titles, "schedules");
-    const services = findTab(titles, "services");
+    const candidates = (["info", "schedules", "services"] as const).flatMap((key) => candidateTabs(titles, key));
+    const headers = new Map<string, string[]>();
+    if (candidates.length) {
+      const rows = await sheets.spreadsheets.values.batchGet({
+        spreadsheetId: this.spreadsheetId,
+        ranges: candidates.map((title) => `${quote(title)}!1:1`),
+      });
+      // La API responde en el mismo orden en que se piden los rangos.
+      candidates.forEach((title, i) => headers.set(title, (rows.data.valueRanges?.[i]?.values?.[0] ?? []).map(String)));
+    }
+    const info = findTab(headers, "info");
+    const schedules = findTab(headers, "schedules");
+    const services = findTab(headers, "services");
 
     const [spreadsheet, document] = await Promise.all([
       sheets.spreadsheets.get({ spreadsheetId: this.spreadsheetId, ranges: [quote(info), quote(schedules), quote(services)], fields: FIELDS }),

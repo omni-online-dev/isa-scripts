@@ -25,7 +25,7 @@ npm run build
 
 ## De dónde salen los datos
 
-- **Master:** pestañas «Copia de Información clínicas» y «Copia de Horarios», unidas por la columna ID.
+- **Master:** pestañas «Información clínicas» y «Horarios», unidas por la columna ID.
 - **Guiones:** documento de Google Docs con una pestaña por guion.
 
 Ver el [ADR 0004](docs/adr/0004-hojas-copia-y-documento-de-guiones.md). El roadmap describe la versión anterior, que leía `Activos` y `'Horarios '`.
@@ -36,7 +36,7 @@ Ver el [ADR 0004](docs/adr/0004-hojas-copia-y-documento-de-guiones.md). El roadm
 |---|---|
 | WP-01 Provisión de Google Cloud y Firebase | Hecho, salvo App Hosting, Authentication y compartir la Master |
 | WP-02 Andamiaje · WP-03 Contratos | Hecho |
-| WP-04 Fixtures · WP-05 y WP-06 Parser | Rehechos para las pestañas «Copia de…» |
+| WP-04 Fixtures · WP-05 y WP-06 Parser | Rehechos para las pestañas «Información clínicas» y «Horarios» |
 | WP-07 Motor de guiones | Rehecho: el texto sale del documento |
 | WP-08 Sincronización · WP-09 Disparadores | Hecho en código; sin probar contra Sheets y Firestore reales |
 | WP-10 Diseño · WP-13 Guion · WP-14 Ficha · WP-15 Tiempo real | Hecho; probado en modo local |

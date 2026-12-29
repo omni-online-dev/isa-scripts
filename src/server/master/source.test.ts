@@ -43,9 +43,31 @@ describe("lectura de Sheets", () => {
     });
   });
 
-  it("encuentra las pestañas sin depender de tildes, y nunca la hoja antigua", () => {
-    expect(findTab(["Horarios ", "Copia de Información clínicas"], "info")).toBe("Copia de Información clínicas");
-    expect(() => findTab(["Horarios ", "Horarios"], "schedules")).toThrowError(MasterSheetNotFoundError);
+  describe("findTab", () => {
+    const info = ["ID", "Clínica", "Dirección", "Script"];
+    const schedules = ["ID", "Clínica", "Tratamiento", "Lunes"];
+    const old = ["", "Dias ", "Horario ", "Duracion de la cita", "Notas"];
+
+    it.each(["Información clínicas", "Copia de Información clínicas", "informacion clinicas "])("acepta «%s»", (title) => {
+      expect(findTab(new Map([[title, info]]), "info")).toBe(title);
+    });
+
+    it.each(["Horarios", "Copia de Horarios"])("acepta «%s» aunque siga la hoja antigua", (title) => {
+      expect(findTab(new Map([["Horarios ", old], [title, schedules]]), "schedules")).toBe(title);
+    });
+
+    it("prefiere la pestaña renombrada a un duplicado posterior", () => {
+      const tabs = new Map([["Copia de Horarios", schedules], ["Horarios", schedules]]);
+      expect(findTab(tabs, "schedules")).toBe("Horarios");
+    });
+
+    it("si a la única candidata le faltan columnas, la devuelve para que el parser diga cuáles", () => {
+      expect(findTab(new Map([["Horarios", old]]), "schedules")).toBe("Horarios");
+    });
+
+    it("falla si no hay ninguna con ese nombre", () => {
+      expect(() => findTab(new Map([["Otra", schedules]]), "schedules")).toThrowError(MasterSheetNotFoundError);
+    });
   });
 
   it("vacía las columnas y los enlaces fuera de la lista blanca", () => {
